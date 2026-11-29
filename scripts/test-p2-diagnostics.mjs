@@ -27,3 +27,50 @@ test('synthetic P09 exact original execution header/body revision conflict',()=>
 for(const[name,change]of [['wrong case',f=>f.caseId='P2-other'],['missing header',f=>delete f.responses[1].errorCode],['wrong body code',f=>f.responses[1].bodyCode='OTHER'],['wrong original ID',f=>f.evidence.resultUnavailableAfterRevision=['other']],['old document',f=>f.requests[0].documentId='old'],['before mutation',f=>f.requests[1].at=99],['before save response',f=>f.responses[1].at=119],['no newer revision',f=>f.evidence.updateObservation.firstNew.revision='4'],['no entity',f=>delete f.responses[1].reference],['other request',f=>f.errors[0].requestId='other']])test('P09 rejects '+name,()=>{const f=revisionFixture();change(f);assert.equal(classifyP2Diagnostics(f).errors.length,1);});
 test('P07 exact confirmed alpha GET409 network console classified',()=>assert.deepEqual(classifyP2Diagnostics(pollFixture()).errors,[]));
 for(const[name,change]of [['old document',f=>f.errors[0].documentId='old'],['wrong request',f=>f.errors[0].requestId='unrelated'],['unconfirmed execution',f=>f.responses[0].executionId='other'],['other API',f=>f.errors[0].sourcePath=f.errors[0].sourcePath.replace('/alpha/','/beta/')],['wrong case',f=>f.caseId='P2-P09-revision-change-poll-conflict']])test('P07 rejects '+name,()=>{const f=pollFixture();change(f);assert.equal(classifyP2Diagnostics(f).errors.length,1);});
+
+
+function attachP16Recovery(e){
+ const id=e.sessionLoss.executionId,base='/company.p2/multi-app/apis/alpha',target=base+'/executions/'+id;
+ const region=buttons=>[{apiId:'alpha',text:id+' P2-ALPHA',buttons:buttons.map(text=>({text,disabled:false}))}];
+ const dom=(name,at,documentId,buttons)=>({id:name,kind:'dom-observation',at,documentId,timeOrigin:documentId==='d1'?1:2,apis:region(buttons)});
+ e.pendingBeforeLogout=dom('before',100,'d1',['Cancel request']);
+ e.cancelledBeforeLogout=dom('after',140,'d1',['Resume result query']);
+ e.reloginCancelAction={id:'cancel',kind:'user-action',action:'cancel-alpha-request',apiId:'alpha',executionId:id,documentId:'d1',button:'Cancel request',before:'before',after:'after',at:120};
+ const recovery={version:2,phase:'pending',apiUrl:base,executionId:id,executionUrl:target};
+ e.recoveryBeforeLogout={id:'stored',kind:'recovery-observation',at:150,documentId:'d1',recovery:structuredClone(recovery)};
+ e.logout.at=160;
+ e.recoveryAfterLogin={id:'login',kind:'recovery-observation',at:200,documentId:'d2',recovery:structuredClone(recovery)};
+ e.reloginResumeAction={id:'resume',kind:'user-action',action:'resume-alpha-query',apiId:'alpha',executionId:id,documentId:'d2',at:210};
+ e.reloginRecovered=dom('done',250,'d2',[]);
+ e.collectorEvents=[e.pendingBeforeLogout,e.cancelledBeforeLogout,e.reloginCancelAction,e.recoveryBeforeLogout,e.recoveryAfterLogin,e.reloginResumeAction,e.reloginRecovered].map(x=>structuredClone(x));
+ const api=e.flows[0].apis[0],post=api.requests[0];post.at=50;api.responses[0]={...post,httpStatus:202,executionId:id,resultReady:false,at:60};
+ const denied={requestId:'denied',documentId:'logout',method:'GET',path:target,source:'browser-cookie-request-client',at:170};
+ const get={requestId:'resumed',documentId:'d2',method:'GET',path:target,at:220};
+ api.requests.push(denied,get);api.responses.push({...denied,httpStatus:401,at:180},{...get,httpStatus:200,executionId:id,resultReady:true,data:structuredClone(api.executions[0].selectedOutput),at:240});
+}
+
+function reloginFixture(){
+ const id='original-id',selectedOutput={marker:'P2-ALPHA',quantity:3,enabled:true};
+ const post={requestId:'post',documentId:'d1',method:'POST',path:'/company.p2/multi-app/apis/alpha'};
+ const api={requests:[post],responses:[],executions:[{id,selectedOutput}]};
+ const evidence={sessionLoss:{executionId:id},logout:{},flows:[{apis:[{apiId:'alpha',...api}]}]};
+ attachP16Recovery(evidence);evidence.caseId='P2-P16-relogin-recovery-authorization';
+ const poll={requestId:'poll',documentId:'d1',method:'GET',path:post.path+'/executions/'+id,at:110};api.requests.push(poll);
+ return {caseId:evidence.caseId,evidence,requests:api.requests,responses:api.responses,errors:[{source:'requestfailed',...poll,at:130,failure:'net::ERR_ABORTED'}]};
+}
+test('synthetic P16 exact cancellation with immutable action and original-ID recovery classified',()=>{const r=classifyP2Diagnostics(reloginFixture());assert.deepEqual(r.errors,[]);assert.equal(r.classifications[0].reason,'exact-P16-user-cancel-original-alpha-poll');});
+for(const [name,change]of [
+ ['wrong case',f=>f.caseId='P2-P01-alpha'],
+ ['missing cancel',f=>delete f.evidence.reloginCancelAction],
+ ['other request',f=>f.errors[0].requestId='other'],
+ ['other document',f=>f.errors[0].documentId='other'],
+ ['other API',f=>f.errors[0].path=f.errors[0].path.replace('/alpha/','/beta/')],
+ ['other execution',f=>f.errors[0].path+='other'],
+ ['POST cancellation',f=>f.errors[0].method='POST'],
+ ['before cancel',f=>f.errors[0].at=119],
+ ['after cancel window',f=>f.errors[0].at=141],
+ ['other failure',f=>f.errors[0].failure='net::ERR_CONNECTION_RESET'],
+ ['no resumed success',f=>f.responses.pop()],
+ ['extra POST',f=>f.requests.push({...f.requests[0],requestId:'extra'})],
+ ['forged immutable action',f=>f.evidence.reloginCancelAction.at=121]
+])test('P16 diagnostic rejects '+name,()=>{const f=reloginFixture();change(f);assert.equal(classifyP2Diagnostics(f).errors.length,1);});

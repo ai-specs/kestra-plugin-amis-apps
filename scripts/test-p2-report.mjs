@@ -14,3 +14,83 @@ import{readFileSync as readFileSyncForTest}from'node:fs';
 function crossApiFixture(){const {plan,evidence}=synthetic();evidence.caseId='P2-P04-cross-api-poll-denied';plan.apis.beta={triggerId:'invokeBeta',resultOutput:'betaResponse',expectedNewExecutions:0};const path='/company.p2/multi-app/apis/beta/executions/synthetic1';const request={requestId:'attack',documentId:'d1',source:'browser-cookie-request-client',method:'GET',path};evidence.flows[0].apis.push({apiId:'beta',...plan.apis.beta,caller:evidence.caller,beforeExecutionIds:[],afterExecutionIds:[],executionIds:[],executions:[],requests:[request],responses:[{...request,httpStatus:404}]});const sources={database:'a'.repeat(64),queue:'b'.repeat(64),storage:'c'.repeat(64)};evidence.refusalWindows=[{refusal:{method:'GET',path,status:404},before:sources,after:sources,samples:[{elapsedMs:0,sources},{elapsedMs:5000,sources}],windowMs:5000}];return {plan,evidence};}
 test('synthetic P04 explicit attack has paired404 and unchanged five-second sources',()=>{const {plan,evidence}=crossApiFixture();assert.equal(validateP2ProductionEvidence(evidence.caseId,evidence,plan).executions,1);});
 for(const[name,change]of [['wrong API',e=>e.flows[0].apis[1].requests[0].path=e.flows[0].apis[1].requests[0].path.replace('/beta/','/gamma/')],['wrong original execution',e=>e.flows[0].apis[1].requests[0].path=e.flows[0].apis[1].requests[0].path.replace('synthetic1','other')],['wrong status',e=>e.flows[0].apis[1].responses[0].httpStatus=200],['wrong document',e=>e.flows[0].apis[1].responses[0].documentId='other'],['missing response',e=>e.flows[0].apis[1].responses=[]],['missing window',e=>e.refusalWindows=[]],['short window',e=>e.refusalWindows[0].samples[1].elapsedMs=4999],['queue changed',e=>e.refusalWindows[0].samples[1].sources={...e.refusalWindows[0].before,queue:'d'.repeat(64)}],['wrong case',e=>e.caseId='P2-other']])test('P04 attack rejects '+name,()=>{const{plan,evidence}=crossApiFixture();change(evidence);assert.throws(()=>validateP2ProductionEvidence(evidence.caseId,evidence,plan));});
+
+const p16Id='P2-P16-relogin-recovery-authorization';
+function p16Fixture(){
+ const plan=JSON.parse(readFileSyncForTest(new URL('../contracts/p2-cases.json',import.meta.url))).productionPlan[p16Id];
+ const {evidence}=synthetic(),api=evidence.flows[0].apis[0],fixed=plan.apis.alpha;
+ Object.assign(api,{triggerId:fixed.triggerId,resultOutput:fixed.resultOutput,expectedNewExecutions:fixed.expectedNewExecutions});
+ const execution=api.executions[0];execution.inputs=structuredClone(fixed.expectedInputs);
+ for(const key of ['selectedOutput','persistedOutput','outputApi'])execution[key]=structuredClone(fixed.expectedOutput);
+ evidence.caseId=p16Id;evidence.browserResults=[{apiId:'alpha',documentId:'relogged-document',marker:fixed.expectedOutput.marker,mode:'explicit-original-id-resume'}];
+ evidence.authorizationLayer='plugin-mode-A-session-loss-recovery';evidence.logout={path:'/oidc/logout',loginFormVisible:true};
+ evidence.sessionLoss={executionId:execution.id,deniedStatus:401,recoverySubject:evidence.caller};
+ attachP16Recovery(evidence);
+ return {plan,evidence};
+}
+test('synthetic P16 checker accepts fixed slow plan and typed original execution (not production evidence)',()=>{const {plan,evidence}=p16Fixture();assert.equal(plan.apis.alpha.expectedInputs.action,'slow');assert.equal(validateP2ProductionEvidence(p16Id,evidence,plan).executions,1);});
+for(const [name,mutate]of [
+ ['old save inputs',e=>e.flows[0].apis[0].executions[0].inputs.action='save'],
+ ['second accepted POST',e=>e.flows[0].apis[0].responses.push({...e.flows[0].apis[0].responses[0]})],
+ ['replacement recovery ID',e=>e.sessionLoss.executionId='replacement'],
+ ['unauthenticated read allowed',e=>e.sessionLoss.deniedStatus=200],
+ ['other subject',e=>e.sessionLoss.recoverySubject='other'],
+ ['string quantity',e=>e.flows[0].apis[0].executions[0].persistedOutput.quantity='3'],
+ ['string boolean',e=>e.flows[0].apis[0].executions[0].outputApi.enabled='true'],
+ ['sibling output',e=>e.flows[0].apis[0].executions[0].selectedOutput.api='beta'],
+ ['wrong trigger source',e=>e.flows[0].apis[0].executions[0].trigger.variables.apiId='beta'],
+ ['wrong declaration revision',e=>e.flows[0].apis[0].executions[0].trigger.variables.declarationRevision=2],
+ ['missing browser result',e=>e.browserResults=[]]
+])test('P16 checker rejects '+name,()=>{const {plan,evidence}=p16Fixture();mutate(evidence);assert.throws(()=>validateP2ProductionEvidence(p16Id,evidence,plan));});
+
+function attachP16Recovery(e){
+ const id=e.sessionLoss.executionId,base='/company.p2/multi-app/apis/alpha',target=base+'/executions/'+id;
+ const region=buttons=>[{apiId:'alpha',text:id+' P2-ALPHA',buttons:buttons.map(text=>({text,disabled:false}))}];
+ const dom=(name,at,documentId,buttons)=>({id:name,kind:'dom-observation',at,documentId,timeOrigin:documentId==='d1'?1:2,apis:region(buttons)});
+ e.pendingBeforeLogout=dom('before',100,'d1',['Cancel request']);
+ e.cancelledBeforeLogout=dom('after',140,'d1',['Resume result query']);
+ e.reloginCancelAction={id:'cancel',kind:'user-action',action:'cancel-alpha-request',apiId:'alpha',executionId:id,documentId:'d1',button:'Cancel request',before:'before',after:'after',at:120};
+ const recovery={version:2,phase:'pending',apiUrl:base,executionId:id,executionUrl:target};
+ e.recoveryBeforeLogout={id:'stored',kind:'recovery-observation',at:150,documentId:'d1',recovery:structuredClone(recovery)};
+ e.logout.at=160;
+ e.recoveryAfterLogin={id:'login',kind:'recovery-observation',at:200,documentId:'d2',recovery:structuredClone(recovery)};
+ e.reloginResumeAction={id:'resume',kind:'user-action',action:'resume-alpha-query',apiId:'alpha',executionId:id,documentId:'d2',at:210};
+ e.reloginRecovered=dom('done',250,'d2',[]);
+ e.collectorEvents=[e.pendingBeforeLogout,e.cancelledBeforeLogout,e.reloginCancelAction,e.recoveryBeforeLogout,e.recoveryAfterLogin,e.reloginResumeAction,e.reloginRecovered].map(x=>structuredClone(x));
+ const api=e.flows[0].apis[0],post=api.requests[0];post.at=50;api.responses[0]={...post,httpStatus:202,executionId:id,resultReady:false,at:60};
+ const denied={requestId:'denied',documentId:'logout',method:'GET',path:target,source:'browser-cookie-request-client',at:170};
+ const get={requestId:'resumed',documentId:'d2',method:'GET',path:target,at:220};
+ api.requests.push(denied,get);api.responses.push({...denied,httpStatus:401,at:180},{...get,httpStatus:200,executionId:id,resultReady:true,data:structuredClone(api.executions[0].selectedOutput),at:240});
+}
+
+for(const [name,mutate]of [
+ ['missing pending observation',e=>delete e.pendingBeforeLogout],
+ ['forged recovery record',e=>e.recoveryBeforeLogout.recovery.executionId='other'],
+ ['missing immutable action',e=>e.collectorEvents=e.collectorEvents.filter(x=>x.id!=='cancel')],
+ ['wrong API cancel',e=>e.reloginCancelAction.apiId='beta'],
+ ['wrong document cancel',e=>e.reloginCancelAction.documentId='other'],
+ ['wrong action time',e=>e.reloginCancelAction.at=99],
+ ['no recovery GET',e=>e.flows[0].apis[0].requests.pop()],
+ ['no recovery success',e=>e.flows[0].apis[0].responses.pop()],
+ ['wrong recovered output',e=>e.flows[0].apis[0].responses.at(-1).data.quantity='3'],
+ ['wrong logged-out status',e=>e.flows[0].apis[0].responses.at(-2).httpStatus=200],
+ ['extra unconfirmed POST',e=>e.flows[0].apis[0].requests.push({...e.flows[0].apis[0].requests[0],requestId:'extra'})]
+])test('P16 report requires bound recovery: '+name,()=>{const {plan,evidence}=p16Fixture();mutate(evidence);assert.throws(()=>validateP2ProductionEvidence(p16Id,evidence,plan));});
+
+for(const [name,mutate]of [
+ ['wrong pending ID',e=>e.recoveryBeforeLogout.recovery.executionId='other'],
+ ['wrong post-login ID',e=>e.recoveryAfterLogin.recovery.executionId='other'],
+ ['wrong cancel API',e=>e.reloginCancelAction.apiId='beta'],
+ ['wrong cancel document',e=>e.reloginCancelAction.documentId='d2'],
+ ['cancel before pending',e=>e.reloginCancelAction.at=99],
+ ['cancel exceeds window',e=>e.cancelledBeforeLogout.at=30121],
+ ['resume in old document',e=>{e.recoveryAfterLogin.documentId='d1';e.reloginResumeAction.documentId='d1';e.reloginRecovered.documentId='d1';}],
+ ['no visible Resume',e=>e.cancelledBeforeLogout.apis[0].buttons=[]],
+ ['no original pending text',e=>e.pendingBeforeLogout.apis[0].text='other'],
+ ['result already consumed before cancel',e=>e.flows[0].apis[0].responses.push({...e.flows[0].apis[0].responses.at(-1),documentId:'d1',at:110})]
+])test('P16 report rejects semantically invalid resealed sample: '+name,()=>{
+ const {plan,evidence}=p16Fixture();mutate(evidence);
+ const refs=['pendingBeforeLogout','cancelledBeforeLogout','reloginCancelAction','recoveryBeforeLogout','recoveryAfterLogin','reloginResumeAction','reloginRecovered'];
+ evidence.collectorEvents=refs.map(key=>structuredClone(evidence[key]));
+ assert.throws(()=>validateP2ProductionEvidence(p16Id,evidence,plan));
+});

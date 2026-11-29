@@ -1,6 +1,6 @@
 import {validateP2CaseFacts}from'./p2-case-facts.mjs';
 import {validateP2RawEntities,validateP2CollectorBinding}from'./p2-collector-binding.mjs';
-import {classifyP2Diagnostics}from'./p2-diagnostics.mjs';
+import {classifyP2Diagnostics,validateP16Recovery}from'./p2-diagnostics.mjs';
 import {validateP2Abandoned}from'./p2-abandoned.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -64,7 +64,7 @@ export function validateP2ProductionEvidence(caseId,e,plan){
  if(caseId.includes('schema-only')){const b=e.schemaBytes;assert(b?.utf8Chinese&&b.leadingWhitespace&&b.trailingLf&&b.oldPageDownloadedObjectRetained);assert.equal(b.uploadedSha256,b.responseSha256);assert.equal(b.headerSha256,b.responseSha256);assert.equal(b.flowRevisionBefore,b.flowRevisionAfter);assert.match(b.beforeSha256,/^[a-f0-9]{64}$/);assert.notEqual(b.beforeSha256,b.responseSha256);}
  if(plan.observationWindowMs){assert(e.updateObservation?.elapsedMs<=plan.observationWindowMs&&e.updateObservation?.elapsedMs>=0);assert.equal(e.updateObservation.windowMs,30000);assert.equal(e.updateObservation.sla,false);}
  if(caseId.includes('declaration-update-disable-delete')){assert.deepEqual(e.declarationChanges?.map(x=>x.change),['trigger-disable','flow-disable','delete']);for(const x of e.declarationChanges){assert.equal(x.status,plan.declarationChanges.find(p=>p.change===x.change).finalStatus);assert(x.observation.elapsedMs<=30000);}}
- if(caseId.includes('relogin')){assert.equal(e.authorizationLayer,'plugin-mode-A-session-loss-recovery');assert.equal(e.logout?.path,'/oidc/logout');assert.equal(e.logout.loginFormVisible,true);assert.equal(e.sessionLoss?.deniedStatus,401);assert.equal(e.sessionLoss.recoverySubject,e.caller);assert(e.executionIds.includes(e.sessionLoss.executionId));}
+ if(caseId.includes('relogin')){validateP16Recovery(e);assert.equal(e.authorizationLayer,'plugin-mode-A-session-loss-recovery');assert.equal(e.logout?.path,'/oidc/logout');assert.equal(e.logout.loginFormVisible,true);assert.equal(e.sessionLoss?.deniedStatus,401);assert.equal(e.sessionLoss.recoverySubject,e.caller);assert(e.executionIds.includes(e.sessionLoss.executionId));}
  return {caseId,executions:union.length};
 }
 export function validateP2TransportEvidence(caseId,evidence){

@@ -844,7 +844,7 @@
           "expectedNewExecutions": 1,
           "expectedInputs": {
             "apiId": "alpha",
-            "action": "save",
+            "action": "slow",
             "marker": "P2-INPUT-ALPHA",
             "quantity": 3,
             "enabled": true,
