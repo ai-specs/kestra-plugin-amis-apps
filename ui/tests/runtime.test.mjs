@@ -103,3 +103,11 @@ test('public SDK locale keys and nonempty parameter-compatible fallback messages
     for (const [key, value] of Object.entries(values)) {assert.ok(value.trim(), `${locale}.${key}`); assert.deepEqual(value.match(/\{\w+\}/g), english[key].match(/\{\w+\}/g));}
   }
 });
+
+for(const userCancel of [false,true])test('body AbortError preserves '+(userCancel?'user cancellation':'poll deadline')+' cause',async t=>{
+ virtualTimeouts(t);let cancel;const errors=[];let bodyStarted=false;
+ const transport=createTransport(config,{origin,csrf:'csrf',signal:new AbortController().signal,onError:e=>errors.push(e),fetchImpl:async(_url,options)=>({ok:true,status:202,headers:new Headers(),json:()=>{bodyStarted=true;return new Promise((_,reject)=>options.signal.addEventListener('abort',()=>reject(new DOMException('Body aborted','AbortError')),{once:true}));}})});
+ const work=transport.fetcher({url:api.pathname,method:'post',data:{},cancelExecutor:f=>cancel=f});
+ const checked=assert.rejects(work,{name:userCancel?'AbortError':'TimeoutError',message:userCancel?'Request cancelled':'Request timed out'});
+ await new Promise(setImmediate);assert(bodyStarted);if(userCancel)cancel();else t.mock.timers.tick(config.limits.pollTimeoutMs);await checked;assert.deepEqual(errors,[userCancel?'Request cancelled':'Request timed out']);
+});

@@ -136,7 +136,10 @@ export function createTransport(config, {origin, csrf, signal, fetchImpl = fetch
           await delay(config.limits.pollIntervalMs, combined);
           result = await request(pollingUrl, {method: 'GET'}, combined);
         }
-      } catch (error) {
+      } catch (failure) {
+        // Fetch body cancellation may surface AbortError even when the deadline
+        // signal won. Preserve the actual abort cause, including user cancel.
+        const error = combined.aborted && combined.reason instanceof Error ? combined.reason : failure;
         const message = error.name === 'TimeoutError' ? 'Request timed out' : error.name === 'AbortError' ? 'Request cancelled' : error.message;
         onState('error');
         onError(message);
