@@ -4,7 +4,7 @@ import {readFile, writeFile, mkdir, rm} from 'node:fs/promises';
 import {resolve, relative} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {chromium, expect} from '@playwright/test';
-import {createCaseObservation,expectedDiagnostic} from './p1-diagnostics.mjs';
+import {createCaseObservation,expectedDiagnostic,drainResponses} from './p1-diagnostics.mjs';
 import {tableDigest, digest, queuePredicate} from './side-effects.mjs';
 import {root, sha256, writeP1Report, sourceEvidence} from './p1-report.mjs';
 const frozenSource = await sourceEvidence();
@@ -316,8 +316,20 @@ try {
     const before=(await executions('p1-async')).length;const responseStart=responses.length;await submit({action:'slow',name:'REFRESH-CHANGED'});await expect.poll(()=>responses.slice(responseStart).find(value=>value.method==='POST'&&value.path===apiPath('p1-async'))?.executionId).toBeTruthy();
     const id=responses.slice(responseStart).find(value=>value.method==='POST'&&value.path===apiPath('p1-async')).executionId;
     await expect(page.getByText('Existing execution: '+id,{exact:true})).toBeVisible();
-    await page.reload();await expect(page.getByRole('button',{name:'Resume result query'})).toBeVisible();await page.goto(options.baseUrl+'/ui/');await goto('p1-async');await expect(page.getByRole('button',{name:'Resume result query'})).toBeVisible();
-    await waitForExecution('p1-async',value=>value.id===id&&value.state.current==='SUCCESS');await resume();assert.equal((await executions('p1-async')).length,before+1);evidence.executionIds=[id];
+    // Stop the producer before draining: otherwise the next poll can race reload.
+    // This cancels HTTP waiting only; the same server execution continues.
+    await page.getByRole('button',{name:'Cancel request',exact:true}).click();
+    await expect(page.getByRole('alert')).toContainText('Request cancelled');
+    const drained=await drainResponses(pendingResponses);
+    evidence.navigation={executionId:id,httpWaitCancelled:true,drained};
+    await page.reload();await expect(page.getByRole('button',{name:'Resume result query'})).toBeVisible();
+    await expect(page.getByText('Existing execution: '+id,{exact:true})).toBeVisible();
+    evidence.navigation.reloadedPath=new URL(page.url()).pathname;
+    await page.goto(options.baseUrl+'/ui/');await goto('p1-async');await expect(page.getByRole('button',{name:'Resume result query'})).toBeVisible();
+    await expect(page.getByText('Existing execution: '+id,{exact:true})).toBeVisible();
+    evidence.navigation.reenteredPath=new URL(page.url()).pathname;
+
+    await waitForExecution('p1-async',value=>value.id===id&&value.state.current==='SUCCESS');await resume();assert.equal((await executions('p1-async')).length,before+1);assert.equal(responses.slice(responseStart).filter(value=>value.method==='POST').length,1);assert.equal((await executionEvidence(id)).outputs.response.message,'REFRESH-CHANGED');evidence.executionIds=[id];
   });
   await run('P1 PRODUCTION lost POST response outcome unknown',async evidence=>{
     const before=(await executions('p1-async')).length;await goto('p1-async');const cdp=await context.newCDPSession(page);let dropped;
