@@ -97,8 +97,10 @@ AMIS fetcher 仅调用同 Flow API 与经过验证的结果 URL；不向外部�
 
 阶段成功必须核对所选正式产物的 sourceCi、独立报告及根仓组合，文档本身不构成通过证据。保持单 Flow、单页面、单 API；多个测试 Flow
 分别覆盖场景，不提前开放 P2 多声明。固定消费正式 host digest
-`182e03ce88803dc6718bc0d32729e1002af0321fe1dc18d41925342aad17b988`，executable
-SHA-256 `18b390e1a2ba1452ce9729b1f149e0d6457735f762395c393b13b1ee9f628fb7`。
+`4a5096f0c22506c0ad58be3a87ab47f86af67ffc18424f5d02fbb00ee16e391c`，arm64 executable
+SHA-256 `a1308561fcb9e216d86070ddf741017557817b13ce3762a495817d897cedc369`。
+该输入对应 overlay 提交 `4c5ba4d59ab231c00e84722aac4865c8074e0d01`，宿主 CI
+`46373108361` 的五个 job 均成功；此宿主结果不替代本插件当前提交的检查和发布。
 
 ### 最小实施与现有机制复用
 
