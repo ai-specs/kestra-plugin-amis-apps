@@ -5,6 +5,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+concurrency:
+  group: amis-independent-${{ github.head_ref || github.ref }}
+  cancel-in-progress: true
+
 permissions:
   contents: read
   packages: read
@@ -31,6 +35,10 @@ jobs:
         run: bash scripts/prepare-host.sh
       - name: Verify platform POM and module checksums remain pinned
         run: python3 scripts/test-dependency-metadata.py
+      - name: Verify latest branch run concurrency from parsed workflow
+        run: |
+          python3 -m pip install --disable-pip-version-check PyYAML==6.0.3
+          python3 scripts/test-workflow-concurrency.py
       - name: Run domain, runtime, UI unit, translation and thin jar gates
         run: bash scripts/gradle.sh clean check
       - name: Check runtime asset integrity rejection cases
