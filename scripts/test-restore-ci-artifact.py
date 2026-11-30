@@ -12,6 +12,16 @@ spec.loader.exec_module(restore)
 
 
 class RestoreTest(unittest.TestCase):
+    def test_p3_examples_are_verified_and_editor_reports_restored(self):
+        for base in [self.target,self.artifact]:
+            self.put(base,'examples/p3/home.json','{"type":"page"}')
+            self.put(base,'contracts/p3-cases.json','{"production":[]}')
+        subprocess.run(['git','add','examples/p3','contracts/p3-cases.json'],cwd=self.target,check=True)
+        result=restore.restore(self.target,self.artifact)
+        self.assertIn('examples/p3/home.json',result['sourceFilesVerified'])
+        self.assertEqual((self.target/'editor/reports/evidence').read_text(),'tested bytes')
+        self.assertEqual((self.target/'.work/p3-browser-tests/artifact-stage/evidence').read_text(),'tested bytes')
+
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)

@@ -1,11 +1,28 @@
 # kestra-plugin-amis-apps
 
+P3 编辑器当前为实施中源码，尚未完成生产验收、CI 或发布。独立前端位于 `editor/`，
+依赖、构建产物及 manifest 与 `ui/` 运行时分离。执行 `npm --prefix editor ci --include=dev --ignore-scripts`
+和 `npm --prefix editor run build` 可复验编辑器构建；前置条件与下方独立构建一致，
+包括已经核对的正式 `.integration/host-webserver.jar`。构建只读取本插件自己的共享偏好
+适配器及从正式 executable 提取的 SDK，不读取相邻仓源码。
+
+编辑器候选入口为 `/{namespace}/{flowId}/editor`，仅一个 HTTP provider 提供入口能力门。
+随后检查精确 Flow READ 和文件管理 READ/LIST/UPDATE；编辑器不要求 Flow EXECUTE，
+也不创建 execution。父级文件只读；保存只更新当前 namespace 中已存在的 JSON 文件。
+跨 JVM 的本插件 editor 保存使用 PostgreSQL 专属 advisory lock 与 If-Match；原生上传和
+上游任务不参加该锁，不提供跨入口原子性。细节见运行时契约 P3 节。
+
+本地无 Docker 的测试 transport 可使用 `node editor/tests/server.mjs`，访问
+`http://127.0.0.1:4189/company.team/app/editor`。该服务使用内存测试数据，不提供生产身份、
+生产权限或 namespace file 持久化证明，不得作为部署入口。
+
 独立 AMIS Apps 扩展。一个 Flow 承载 JSON 页面声明、页面 API 与执行逻辑。
 应用变更无需编译应用专属前端；扩展固定运行时按本仓独立发布。
 
 当前实现覆盖 P0 的单页面、单 API、固定 AMIS 运行时及其认证、授权和有界执行接线。
-P1 提供复杂控件与执行生命周期的独立验收门；P2 多页面/API 正在实施，尚未通过本轮
-独立 CI、正式发布和部署组合验收。P3 编辑器不在当前实现范围。
+P1 提供复杂控件与执行生命周期；P2 多页面/API 已发布，阶段交付由部署仓
+`03f6faf` / CI `46306063278` 的主控审计记录确认。P3 编辑器当前为本地实施中，
+必须重新通过自身最终提交 CI、发布与部署组合，不能沿用 P2 结论。
 取用时必须核对所选提交的成功检查、独立发布 workflow 与 `release-provenance.json`；
 根仓生产组合验收是另一道必需门，不能把模型阶段的 jar 或组件测试当作 P0 阶段交付。
 总体需求基线为部署仓 `docs/amis-apps-requirements.md`，版本
@@ -350,7 +367,7 @@ P1 示例兼容既有 RBAC 安全输出解析：复杂 JSON 渲染放在公开
 宿主将任务生成的 JSON 字符串解析为对象，数字、布尔值及数组保持类型。
 不得将复杂 `inputs` 表达式、函数或过滤器直接放入 Flow outputs 后要求放宽 RBAC 门。
 
-## P2 多页面与多 API（本地已验证，未发布）
+## P2 多页面与多 API
 
 同一 Flow 的启用页面和 API 可分别有多个声明。页面导航、声明版本、逐 API 恢复及
 结果来源绑定见[运行时契约](docs/runtime-contract.md#p2-多声明与版本观察契约)。
@@ -378,6 +395,6 @@ transport 的有界等待用例保持原有时限和断言。
 不得把本地候选 jar 用作部署仓的正式输入。发布须同时包含示例、固定清单、实际报告、
 原始业务响应实体附件及 provenance；认证响应与凭据不得进入公开附件。
 
-本节描述已通过本地完整验证的实现和入口：16 项测试 transport、18 项生产 execution、
-既有 Java/UI/P0/P1 门均在本地通过。尚未完成本提交的正式 CI、独立发布和根仓模式 A/B
-组合验收；正式产物取用规则及最终阶段门保持不变。
+本节描述 P2 的实现和入口：16 项测试 transport、18 项生产 execution；
+正式插件提交 `e5d5a30` 已通过独立 CI 和发布。部署仓的最终阶段审计见本 README
+开头的版本记录；后续改动必须重新通过全部适用门，不能沿用历史通过结论。

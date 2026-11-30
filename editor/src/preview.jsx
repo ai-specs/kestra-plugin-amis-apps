@@ -1,0 +1,13 @@
+import React from 'react';
+import ReactDOM from 'react-dom';
+import {render} from 'amis-core';
+import 'amis/lib/renderers/Page';
+import 'amis/lib/renderers/Panel';
+import 'amis/lib/renderers/Tpl';
+import 'amis/lib/renderers/Plain';
+import 'amis-core/lib/renderers/Form';
+import 'amis/lib/renderers/Form/InputText';
+import 'amis/lib/renderers/Form/Control';
+const reject=()=>Promise.reject(Error('Offline preview'));
+const schema=JSON.parse(document.getElementById('preview-schema').textContent);
+ReactDOM.render(render(schema,{}, {fetcher:reject,jumpTo:reject,notify:()=>{},alert:()=>{},confirm:()=>Promise.resolve(false)}),document.getElementById('preview'));

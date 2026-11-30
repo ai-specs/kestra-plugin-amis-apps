@@ -69,14 +69,30 @@ val testRuntime = tasks.register<Exec>("testRuntime") {
     workingDir("ui")
     commandLine("npm", "test")
 }
+val installEditorDependencies = tasks.register<Exec>("installEditorDependencies") {
+    workingDir("editor")
+    commandLine("npm", "ci", "--include=dev", "--ignore-scripts")
+    inputs.files("editor/package.json", "editor/package-lock.json", "editor/.npmrc")
+    outputs.file("editor/node_modules/.package-lock.json")
+}
+val buildEditor = tasks.register<Exec>("buildEditor") {
+    dependsOn(installEditorDependencies, verifyHost)
+    workingDir("editor")
+    commandLine("npm", "run", "build")
+    inputs.dir("editor/src")
+    inputs.dir("editor/scripts")
+    inputs.files("editor/index.html", "editor/vite.config.mjs", "editor/package-lock.json")
+    outputs.dir("editor/dist")
+}
 val verifyRuntimeTranslations = tasks.register<Exec>("verifyRuntimeTranslations") {
     dependsOn(buildRuntime)
     workingDir("ui")
     commandLine("npm", "run", "test:translations")
 }
 tasks.jar {
-    dependsOn(buildRuntime)
+    dependsOn(buildRuntime, buildEditor)
     from("ui/dist") { into("META-INF/kestra/amis-apps/runtime") }
+    from("editor/dist") { into("META-INF/kestra/amis-apps/editor") }
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
 }
@@ -90,3 +106,20 @@ val verifyThinJar = tasks.register<Exec>("verifyThinJar") {
         layout.buildDirectory.dir("reports").get().asFile.absolutePath)
 }
 tasks.check { dependsOn(verifyThinJar, testRuntime, verifyRuntimeTranslations) }
+
+val compileP3Policy = tasks.register<JavaCompile>("compileP3Policy") {
+    dependsOn(verifyHost)
+    source(fileTree("editor/scripts/probe") { include("*.java") })
+    classpath = files(".integration/host-webserver.jar")
+    options.annotationProcessorPath = configurations.annotationProcessor.get()
+    options.compilerArgs.addAll(listOf("-processor", "io.micronaut.annotation.processing.BeanDefinitionInjectProcessor"))
+    destinationDirectory.set(layout.buildDirectory.dir("p3-test-policy/classes"))
+}
+tasks.register<Jar>("p3PolicyJar") {
+    dependsOn(compileP3Policy)
+    from(compileP3Policy.flatMap { it.destinationDirectory })
+    destinationDirectory.set(layout.buildDirectory.dir("p3-test-policy"))
+    archiveFileName.set("p3-explicit-test-policy.jar")
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+}

@@ -5,6 +5,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('release', Path(__file__).with_name('package-release.py'))
@@ -13,6 +14,30 @@ spec.loader.exec_module(release)
 
 
 class ReleasePackagingTest(unittest.TestCase):
+    def test_p3_transport_snapshot_must_match_actual_jar_bytes(self):
+        snapshot=self.p3_fixture/'snapshot/dist'
+        snapshot.mkdir(parents=True)
+        (snapshot/'index.html').write_bytes(b'expected')
+        artifact=self.root/'build/libs/test.jar'
+        with zipfile.ZipFile(artifact,'w') as archive:
+            archive.writestr('META-INF/kestra/amis-apps/editor/index.html',b'expected')
+        release.verify_editor_snapshot(artifact,snapshot)
+        (snapshot/'index.html').write_bytes(b'tampered')
+        with self.assertRaisesRegex(AssertionError,'snapshot differs'):
+            release.verify_editor_snapshot(artifact,snapshot)
+    def test_p3_publication_inputs_fail_closed_without_mocked_verifier(self):
+        artifact = self.root / 'build/libs/test.jar'
+        with self.assertRaisesRegex(AssertionError, 'production report'):
+            (self.root / 'editor/reports/p3-production.json').unlink()
+            self.real_p3_verifier(artifact, release.sha256(artifact))
+        (self.root / 'editor/reports/p3-production.json').write_text('{}')
+        with self.assertRaisesRegex(AssertionError, 'transport report'):
+            self.real_p3_verifier(artifact, release.sha256(artifact))
+        (self.root / '.work/p3-browser-tests/artifact-stage/transport-summary.json').write_text('{}')
+        (self.root / 'contracts/p3-cases.json').unlink()
+        with self.assertRaisesRegex(AssertionError, 'manifest'):
+            self.real_p3_verifier(artifact, release.sha256(artifact))
+
     def setUp(self):
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
@@ -20,6 +45,12 @@ class ReleasePackagingTest(unittest.TestCase):
         self.root_patch = patch.object(release, 'ROOT', self.root)
         self.root_patch.start()
         self.addCleanup(self.root_patch.stop)
+        self.p3_fixture = self.root / '.work/p3-browser-tests/artifact-stage'
+        self.p3_fixture.mkdir(parents=True)
+        self.real_p3_verifier = release.verify_p3_inputs
+        p3_patch = patch.object(release, 'verify_p3_inputs', return_value=self.p3_fixture)
+        p3_patch.start()
+        self.addCleanup(p3_patch.stop)
         self.environment = patch.dict(os.environ)
         self.environment.start()
         self.addCleanup(self.environment.stop)
@@ -31,7 +62,7 @@ class ReleasePackagingTest(unittest.TestCase):
         self.git('init', '-q')
         self.git('config', 'user.name', 'Release test')
         self.git('config', 'user.email', 'release-test@example.invalid')
-        (self.root / '.gitignore').write_text('/build/\n/.integration/\n/ui/reports/\n/.work/\n')
+        (self.root / '.gitignore').write_text('/build/\n/.integration/\n/ui/reports/\n/editor/reports/\n/.work/\n')
         (self.root / 'README.md').write_text('Test source snapshot\n')
         (self.root / 'host-contract.properties').write_text('overlay.image=formal-test-input\n')
         (self.root / 'contracts').mkdir()
@@ -48,8 +79,13 @@ class ReleasePackagingTest(unittest.TestCase):
         self.git('add', '.')
         self.git('commit', '-qm', 'Test packaging source')
         self.commit = self.git('rev-parse', 'HEAD')
-        for path in ['build/libs', 'build/reports', 'build/test-results', 'ui/reports', '.integration']:
+        for path in ['build/libs', 'build/reports', 'build/test-results', 'ui/reports', '.integration', 'editor/reports/p3-production-evidence', 'examples/p3']:
             (self.root / path).mkdir(parents=True)
+        (self.root / 'editor/reports/p3-production.json').write_text('{"syntheticPackagingFixture":true}')
+        (self.root / 'contracts/p3-cases.json').write_text('{"syntheticPackagingFixture":true}')
+        self.git('add', 'contracts/p3-cases.json')
+        self.git('commit', '-qm', 'Synthetic P3 packaging source')
+        self.commit = self.git('rev-parse', 'HEAD')
         (self.root / 'build/libs/test.jar').write_bytes(b'tested-jar-placeholder')
         (self.root / 'build/reports/unit.txt').write_text('isolated test data\n')
         (self.root / 'build/test-results/results.xml').write_text('<testsuite tests="1"/>')

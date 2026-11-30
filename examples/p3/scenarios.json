@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "scenarios": [
+    {
+      "namespace": "company.p3.team",
+      "flowId": "editor-app",
+      "flow": "app.yaml",
+      "pageId": "home",
+      "apiId": "run",
+      "namespaceFile": "/pages/home.json",
+      "schema": "home.json",
+      "otherNamespaceFile": "/pages/other.json",
+      "otherSchema": "other.json"
+    }
+  ]
+}

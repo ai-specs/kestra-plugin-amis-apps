@@ -22,15 +22,24 @@ public final class RuntimeAssets {
         "application/vnd.ms-fontobject", "font/vnd.ms-fontobject", "image/svg+xml", "image/png", "image/jpeg", "image/gif",
         "image/webp", "image/x-icon", "application/octet-stream");
     private final Function<String, InputStream> resources;
+    private final String root;
     private final Map<String, Descriptor> manifest;
 
     public RuntimeAssets() {
-        this(path -> RuntimeAssets.class.getClassLoader().getResourceAsStream(path));
+        this(ROOT);
     }
 
-    RuntimeAssets(Function<String, InputStream> resources) {
+    public RuntimeAssets(String root) {
+        this(path -> RuntimeAssets.class.getClassLoader().getResourceAsStream(path), root);
+    }
+
+    RuntimeAssets(Function<String, InputStream> resources) { this(resources, ROOT); }
+
+    private RuntimeAssets(Function<String, InputStream> resources, String root) {
+        if (!Set.of(ROOT, "META-INF/kestra/amis-apps/editor/").contains(root)) throw new IllegalArgumentException("Unknown asset root");
+        this.root = root;
         this.resources = resources;
-        try (InputStream input = resources.apply(ROOT + "runtime-manifest.json")) {
+        try (InputStream input = resources.apply(root + "runtime-manifest.json")) {
             if (input == null) throw new IllegalStateException("AMIS runtime manifest is missing");
             JsonNode document = new JsonInputParser(1024 * 1024, 8).parse(input);
             if (document.size() != 3 || !document.path("version").isIntegralNumber()
@@ -79,7 +88,7 @@ public final class RuntimeAssets {
     private Optional<Asset> load(String path) {
         Descriptor descriptor = manifest.get(path);
         if (descriptor == null) return Optional.empty();
-        try (InputStream input = resources.apply(ROOT + path)) {
+        try (InputStream input = resources.apply(root + path)) {
             if (input == null) throw new IllegalStateException("AMIS runtime asset is missing");
             byte[] bytes = input.readNBytes(MAX_ASSET_BYTES + 1);
             if (bytes.length > MAX_ASSET_BYTES || !sha256(bytes).equals(descriptor.sha256())) {

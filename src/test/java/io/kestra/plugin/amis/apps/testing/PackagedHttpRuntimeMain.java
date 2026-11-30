@@ -32,6 +32,7 @@ import io.micronaut.security.csrf.validator.CsrfTokenValidator;
 import io.micronaut.inject.BeanConfiguration;
 import io.micronaut.inject.BeanDefinitionReference;
 import io.micronaut.inject.provider.JakartaProviderBeanDefinition;
+import io.micronaut.inject.provider.BeanProviderDefinition;
 import org.mockito.Mockito;
 
 import java.io.IOException;
@@ -118,6 +119,7 @@ public final class PackagedHttpRuntimeMain {
             references.add((BeanDefinitionReference<?>) Class.forName(PROVIDER_REF).getConstructor().newInstance());
             references.add(new ApplicationEventPublisherFactory<>());
             references.add(new JakartaProviderBeanDefinition());
+            references.add(new BeanProviderDefinition());
             getEnvironment().addPropertySource(PropertySource.of("amis-http-packaged-test", Map.of("kestra.amis-apps.enabled", enabled)));
             getEnvironment().start();
             require(getEnvironment().getProperty("kestra.amis-apps.enabled", Boolean.class).orElse(!enabled) == enabled, "test enabled property was not installed");
@@ -139,6 +141,10 @@ public final class PackagedHttpRuntimeMain {
             registerSingleton(ExecutionRepositoryInterface.class, Mockito.mock(ExecutionRepositoryInterface.class));
             registerSingleton(ExecutionOutputService.class, Mockito.mock(ExecutionOutputService.class));
             registerSingleton(FlowNamespaceFileReaderV1.class, Mockito.mock(FlowNamespaceFileReaderV1.class));
+            registerSingleton(io.kestra.webserver.rbac.TypedAuthorizationGate.class, Mockito.mock(io.kestra.webserver.rbac.TypedAuthorizationGate.class));
+            registerSingleton(io.kestra.core.storages.NamespaceFactory.class, Mockito.mock(io.kestra.core.storages.NamespaceFactory.class));
+            registerSingleton(javax.sql.DataSource.class, Mockito.mock(javax.sql.DataSource.class));
+            registerSingleton(io.micronaut.data.connection.jdbc.operations.DataSourceConnectionOperations.class, Mockito.mock(io.micronaut.data.connection.jdbc.operations.DataSourceConnectionOperations.class));
             registerSingleton(CsrfConfiguration.class, Mockito.mock(CsrfConfiguration.class));
             CsrfTokenGenerator<HttpRequest<Object>> generator = new CsrfTokenGenerator<HttpRequest<Object>>() {
                 @Override public String generateCsrfToken(HttpRequest<Object> request) { return "test-csrf"; }

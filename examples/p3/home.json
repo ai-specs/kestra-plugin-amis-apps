@@ -1,0 +1,27 @@
+{
+  "type": "page",
+  "title": "P3 editable application",
+  "body": {
+    "id": "form-greeting",
+    "type": "form",
+    "api": "post:run",
+    "body": [
+      {
+        "type": "input-text",
+        "name": "name",
+        "label": "Name",
+        "required": true
+      },
+      {
+        "type": "tpl",
+        "tpl": "Saved: ${message}"
+      }
+    ],
+    "actions": [
+      {
+        "type": "submit",
+        "label": "Submit"
+      }
+    ]
+  }
+}

@@ -1,0 +1,5 @@
+{
+  "type": "page",
+  "title": "P3 exact file authorization negative",
+  "body": "Other file must not be writable by home-only grants"
+}

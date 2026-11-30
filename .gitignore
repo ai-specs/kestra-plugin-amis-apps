@@ -3,6 +3,10 @@
 /.gradle/
 /build/
 /ui/node_modules/
+/editor/node_modules/
+/editor/dist/
+/editor/test-results/
+/editor/reports/
 /.env
 __pycache__/
 /HANDOFF-NEXT-SESSION.md

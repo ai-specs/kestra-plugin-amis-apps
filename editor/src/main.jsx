@@ -1,0 +1,60 @@
+import React,{useEffect,useState,useRef} from 'react';
+import ReactDOM from 'react-dom';
+import './monaco.mjs';
+import {Editor} from 'amis-editor';
+import lightSkin from 'amis/lib/themes/cxd.css?inline';
+import darkSkin from 'amis/lib/themes/dark.css?inline';
+import 'amis-ui/lib/themes/cxd';
+import 'amis-ui/lib/themes/dark';
+import 'amis-editor-core/lib/style.css';
+import './style.css';
+import contract from '../../ui/.host-sdk/contract.json';
+import {createPreferenceAdapter,requirePublishedPreferences} from '../../ui/src/preferences.mjs';
+import {messages} from './messages.mjs';
+import {offlineSchema,previewDocument,mergeVisual,prepareVisual} from './offline.mjs';
+import {requestGeneration} from './request-generation.mjs';
+import {visualDraft,saveEnabled} from './draft-state.mjs';
+const boot=JSON.parse(document.getElementById('editor-bootstrap').textContent);
+const csrf=document.querySelector('meta[name="csrf-token"]').content;
+const descriptor=requirePublishedPreferences(contract);
+async function api(kind,ns,path,options={}){
+ const url=new URL(boot.apiBase+kind,location.origin);url.searchParams.set('namespace',ns);url.searchParams.set('path',path);
+ const response=await fetch(url,{credentials:'same-origin',redirect:'error',...options});
+ const reader=response.body?.getReader();let timer;
+ try{
+  const body=await Promise.race([(async()=>{let total=0,parts=[];if(reader)while(true){const part=await reader.read();if(part.done)break;total+=part.value.length;if(total>2097152)throw Error('Editor response exceeds limit');parts.push(part.value);}const bytes=new Uint8Array(total);let offset=0;for(const part of parts){bytes.set(part,offset);offset+=part.length;}return new TextDecoder('utf-8',{fatal:true}).decode(bytes);})(),new Promise((_resolve,reject)=>{timer=setTimeout(()=>{void reader?.cancel();reject(Error('Editor response timed out'));},10000);})]);
+  if(!response.ok)throw Error(`HTTP ${response.status}: ${response.status===412?'File changed; reload before saving':''}`);
+  return JSON.parse(body);
+ }finally{clearTimeout(timer);reader?.releaseLock();}
+}
+function App(){
+ const [preference,setPreference]=useState(null),[previewSource,setPreviewSource]=useState('');
+ const text=messages(preference?.locale||'en');
+ const zh=preference?.locale==='zh_CN';
+ useEffect(()=>{const adapter=createPreferenceAdapter(descriptor,{storage:localStorage,events:window,media:matchMedia(descriptor.theme.mediaQuery),onChange:setPreference,onError:error=>setMessage(error.message)});return()=>adapter.dispose();},[]);
+ const [ns,setNs]=useState(boot.namespace),[tree,setTree]=useState([]),[path,setPath]=useState(''),[file,setFile]=useState(null),[draft,setDraft]=useState(''),[mode,setMode]=useState('visual'),[preview,setPreview]=useState(false),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+ const dirty=file&&draft!==(file.baseline??file.text);
+ const opening=useRef(requestGeneration()),listing=useRef(requestGeneration());
+ const busyRef=useRef(false);busyRef.current=busy;
+ useEffect(()=>()=>{opening.current.invalidate();listing.current.invalidate();},[]);
+ const [expanded,setExpanded]=useState(new Set());
+ async function loadTree(target='/',entry){
+  if(busy)return;const request=listing.current.next();
+  if(entry&&expanded.has(entry.path)){setExpanded(previous=>new Set([...previous].filter(path=>path!==entry.path)));setTree(previous=>previous.filter(item=>item.path===entry.path||!item.path.startsWith(target+'/')));return;}
+  try{const children=await api('tree',ns,target,{signal:request.signal});if(!request.current())return;
+   if(entry){setTree(previous=>[...previous,...children.filter(child=>!previous.some(item=>item.path===child.path))]);setExpanded(previous=>new Set([...previous,entry.path]));}
+   else{setTree(children);setExpanded(new Set());}
+  }catch(error){if(request.current())setMessage(error.message);}
+ }
+ async function expand(entry){return loadTree(entry.path.replace(/\/$/,''),entry);}
+ useEffect(()=>{const report=event=>{if(event.source===document.querySelector("iframe")?.contentWindow&&event.data?.type==="amis-preview-error")setMessage(event.data.message);};window.addEventListener("message",report);return()=>window.removeEventListener("message",report);},[]);
+ useEffect(()=>{const request=listing.current.next();setTree([]);setExpanded(new Set());api('tree',ns,'/',{signal:request.signal}).then(value=>{if(request.current())setTree(value);}).catch(error=>{if(request.current())setMessage(error.message);});return()=>listing.current.invalidate();},[ns]);
+ useEffect(()=>{const guard=event=>{if(dirty){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',guard);return()=>window.removeEventListener('beforeunload',guard);},[dirty]);
+ async function open(target){if(busy||dirty&&!confirm(text.changed))return;const request=opening.current.next();setBusy(true);try{const value=await api('file',ns,target,{signal:request.signal});if(!request.current())return;if(value.namespace!==ns||value.path!==target)throw Error('Editor response target mismatch');let normalized=value.text;try{normalized=JSON.stringify(prepareVisual(JSON.parse(value.text)),null,2);}catch{setMode('json');}setFile({...value,baseline:normalized});setDraft(normalized);setPath(target);setMessage('');}catch(error){if(request.current())setMessage(error.message);}finally{if(request.current())setBusy(false);}}
+ async function save(){if(busy||!file?.canWrite)return;const request=opening.current.next();setBusy(true);try{const value=JSON.parse(draft);if(value?.type!=='page')throw Error(text.root);const saved=await api('file',ns,path,{signal:request.signal,method:'PUT',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf,'If-Match':file.etag},body:draft});if(!request.current())return;if(saved.namespace!==ns||saved.path!==path)throw Error('Editor save target mismatch');setFile(saved);setDraft(saved.text);setMessage(text.saved);}catch(error){if(request.current())setMessage(error.message);}finally{if(request.current())setBusy(false);}}
+ let value;try{value=JSON.parse(draft);}catch{}
+ const dark=preference?.resolvedTheme!=='light';
+ useEffect(()=>{if(!preview)return;let alive=true;const base=`/${boot.namespace}/${boot.flowId}/editor-assets/`;Promise.all([fetch(base+'preview.js',{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview unavailable');return response.text();}),fetch(base+'preview.css',{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview styles unavailable');return response.text();})]).then(([script,css])=>{if(alive)setPreviewSource(previewDocument(new URL(base+'preview.js',location.origin).href,css,JSON.parse(draft),crypto.randomUUID().replaceAll('-',''),location.origin,base+'preview.js',script));}).catch(error=>{if(alive)setMessage(error.message);});return()=>{alive=false;};},[preview,draft]);
+ return <div className={'shell '+(dark?'dark':'')}><style>{dark?darkSkin:lightSkin}</style><header><h1>{text.title}</h1><select disabled={busy} aria-label={text.namespace} value={ns} onChange={event=>{if(dirty&&!confirm(text.changed))return;opening.current.invalidate();listing.current.invalidate();setNs(event.target.value);setFile(null);setDraft('');setPath('');}}>{boot.namespaces.map(item=><option key={item}>{item}</option>)}</select><span>{ns!==boot.namespace?text.readonly:''}</span></header><div className="workspace"><aside><h2>{text.pages}</h2>{boot.pages.map(page=><div key={page.pageId}><button disabled={busy} onClick={()=>open(page.path)}>{page.pageId}</button><a href={page.url} target="_blank" rel="noopener noreferrer">{text.run}</a></div>)}<h2>{text.files}</h2><div role="tree" aria-label={text.files}>{tree.map(entry=><button disabled={busy} role="treeitem" aria-expanded={entry.directory?expanded.has(entry.path):undefined} key={entry.path} onClick={()=>entry.directory?expand(entry):open(entry.path)}>{entry.directory?'▸ ':''}{entry.path}</button>)}</div><button disabled={busy} onClick={()=>loadTree('/')}>/</button></aside><main><div className="toolbar"><strong>{ns}{path}{dirty?' *':''}</strong><button disabled={!file||busy} onClick={()=>open(path)}>{text.reload}</button><button disabled={!saveEnabled(file,draft,busy)} onClick={save}>{text.save}</button><button onClick={()=>setMode(mode==='json'?'visual':'json')}>{mode==='json'?text.visual:text.json}</button><button onClick={()=>setPreview(!preview)}>{text.preview}</button></div><p role="status">{message}</p><p>{text.restricted}</p>{file&&(preview?<iframe title={text.preview} sandbox="allow-scripts" srcDoc={previewSource}/>:mode==='json'?<textarea disabled={busy} aria-label="JSON schema" value={draft} onChange={event=>setDraft(event.target.value)} />:value?.type==='page'?<div inert={busy?'':undefined} className={busy?'saving-editor':''}><Editor disabled={busy} value={offlineSchema(value)} onChange={schema=>{if(busyRef.current)return;try{setDraft(visualDraft(value,schema));}catch(error){setMessage(error.message);setMode('json');}}} preview={false} theme={dark?'dark':'cxd'} amisEnv={{fetcher:()=>Promise.reject(Error(text.offline)),jumpTo:()=>{throw Error(text.offline);},notify:(_type,msg)=>setMessage(msg),alert:msg=>setMessage(msg),confirm:()=>Promise.resolve(false)}}/></div>:<p role="alert">{text.invalid}</p>)}</main></div></div>;
+}
+ReactDOM.render(<App/>,document.getElementById('editor-root'));

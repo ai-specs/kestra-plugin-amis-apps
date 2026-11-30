@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "stage": "P3",
+  "transport": [
+    "P3-T01-file-tree",
+    "P3-T02-page-list",
+    "P3-T03-json-open",
+    "P3-T04-visual-edit",
+    "P3-T05-offline-preview",
+    "P3-T06-save-readback",
+    "P3-T07-dirty-navigation",
+    "P3-T08-invalid-json",
+    "P3-T09-invalid-root",
+    "P3-T10-conflict-preserves-draft",
+    "P3-T11-save-failure",
+    "P3-T12-parent-readonly",
+    "P3-T13-no-external-network",
+    "P3-T14-runtime-assets-separated",
+    "P3-T15-theme-locale-width-focus"
+  ],
+  "production": [
+    "P3-P01-login-direct-refresh",
+    "P3-P02-tree-management-scope",
+    "P3-P03-save-render-readback",
+    "P3-P04-readonly-denial",
+    "P3-P05-runtime-only-denial",
+    "P3-P06-parent-write-denial",
+    "P3-P07-target-substitution-denial",
+    "P3-P08-csrf-denial",
+    "P3-P09-same-version-two-sessions",
+    "P3-P10-same-version-two-jvms",
+    "P3-P11-external-change-before-save",
+    "P3-P12-revoke-refresh-logout",
+    "P3-P13-invalid-save-no-effects",
+    "P3-P14-lock-timeout-release"
+  ],
+  "concurrencyScope": "all plugin editor writers sharing PostgreSQL; external native/task writers do not participate; no cross-entry atomicity"
+}

@@ -18,8 +18,8 @@ BUSINESS_BEANS = {BEAN_PREFIX + 'io.kestra.plugin.amis.apps.runtime.$AmisHttpRou
 RUNTIME_PREFIX = 'META-INF/kestra/amis-apps/runtime/'
 
 
-def verify_runtime(archive):
-    manifest_path = RUNTIME_PREFIX + 'runtime-manifest.json'
+def verify_runtime(archive, prefix=RUNTIME_PREFIX):
+    manifest_path = prefix + 'runtime-manifest.json'
     require(manifest_path in archive.namelist(), 'Missing packaged runtime manifest')
     def unique_object(pairs):
         values = {}
@@ -33,8 +33,8 @@ def verify_runtime(archive):
             and manifest['version'] == 1 and manifest['entry'] == 'index.html'
             and isinstance(manifest['assets'], dict) and 1 <= len(manifest['assets']) <= 2048,
             'Invalid packaged runtime manifest')
-    runtime_entries = {name for name in archive.namelist() if name.startswith(RUNTIME_PREFIX) and not name.endswith('/')}
-    require(runtime_entries == {manifest_path} | {RUNTIME_PREFIX + name for name in manifest['assets']},
+    runtime_entries = {name for name in archive.namelist() if name.startswith(prefix) and not name.endswith('/')}
+    require(runtime_entries == {manifest_path} | {prefix + name for name in manifest['assets']},
             'Packaged runtime differs from manifest whitelist')
     for name, descriptor in manifest['assets'].items():
         require(isinstance(name, str) and re.fullmatch(r'[A-Za-z0-9_/-]+(?:[.][A-Za-z0-9_-]+)*', name)
@@ -49,11 +49,11 @@ def verify_runtime(archive):
             'application/vnd.ms-fontobject', 'font/vnd.ms-fontobject', 'image/svg+xml', 'image/png',
             'image/jpeg', 'image/gif', 'image/webp', 'image/x-icon', 'application/octet-stream'},
             'Invalid runtime asset content type')
-        content = archive.read(RUNTIME_PREFIX + name)
+        content = archive.read(prefix + name)
         require(len(content) <= 32 * 1024 * 1024 and hashlib.sha256(content).hexdigest() == descriptor['sha256'],
                 'Packaged runtime asset hash mismatch')
     require('index.html' in manifest['assets'], 'Missing packaged runtime entry')
-    template = archive.read(RUNTIME_PREFIX + 'index.html').decode('utf-8')
+    template = archive.read(prefix + 'index.html').decode('utf-8')
     require(all(placeholder in template for placeholder in ['__AMIS_BASE__', '__AMIS_CSRF__', '__AMIS_BOOTSTRAP__']),
             'Incomplete packaged runtime template')
     require(not re.search(r'(?:src|href)=["\'](?:https?:|//|/assets)', template), 'Nonrelative packaged runtime entry')
@@ -79,6 +79,7 @@ def verify(artifact, host, test_classes, reports):
         indices = {name for name in entries if name.startswith('META-INF/micronaut/') and not name.endswith('/')}
         require(indices == INTROSPECTIONS | BUSINESS_BEANS, 'Unexpected or missing Micronaut introspection registration')
         runtime_entries = verify_runtime(archive)
+        runtime_entries |= verify_runtime(archive, 'META-INF/kestra/amis-apps/editor/')
         resources = {name for name in entries if not name.endswith('/') and not name.endswith('.class')}
         require(resources == INTROSPECTIONS | BUSINESS_BEANS | runtime_entries | {PLUGIN_SERVICE, 'META-INF/MANIFEST.MF'}, 'Unexpected jar resource')
         for index in indices:

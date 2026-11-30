@@ -6,6 +6,7 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -51,6 +52,25 @@ def verify_p1(kind, commit, jar_hash):
     return report
 
 
+def verify_editor_snapshot(artifact, snapshot):
+    with zipfile.ZipFile(artifact) as archive:
+        prefix = 'META-INF/kestra/amis-apps/editor/'
+        expected = {str(path.relative_to(snapshot)): path.read_bytes() for path in snapshot.rglob('*') if path.is_file()}
+        actual = {name[len(prefix):]: archive.read(name) for name in archive.namelist() if name.startswith(prefix) and not name.endswith('/')}
+        assert expected and actual == expected, 'Transport snapshot differs from the actual published editor jar assets'
+
+
+def verify_p3_inputs(artifact, jar_hash):
+    assert (ROOT / 'contracts/p3-cases.json').is_file(), 'Missing fixed P3 manifest'
+    assert (ROOT / 'editor/reports/p3-production.json').is_file(), 'Missing P3 production report'
+    assert (ROOT / '.work/p3-browser-tests/artifact-stage/transport-summary.json').is_file(), 'Missing portable P3 transport report'
+    subprocess.check_call(['node', str(ROOT / 'scripts/check-p3-report.mjs'), jar_hash], cwd=ROOT)
+    transport_stage = ROOT / '.work/p3-browser-tests/artifact-stage'
+    subprocess.check_call(['node', str(ROOT / 'editor/tests/stage-report.mjs'), 'verify', str(transport_stage)], cwd=ROOT)
+    verify_editor_snapshot(artifact, transport_stage / 'snapshot/dist')
+    return transport_stage
+
+
 def stage(destination):
     destination = destination.resolve()
     assert destination.is_relative_to(ROOT / '.work') and not destination.exists(), 'Use a new owned .work release directory'
@@ -77,8 +97,15 @@ def stage(destination):
     p1_reports = {kind: verify_p1(kind, commit, jar_hash) for kind in ['transport', 'production']}
     assert p1_reports['transport']['sourceSha256'] == p1_reports['production']['sourceSha256'], 'P1 report sources differ'
     subprocess.check_call(['node', str(ROOT / 'scripts/check-p2-report.mjs'), str(ROOT), jar_hash], cwd=ROOT)
+    transport_stage = verify_p3_inputs(artifacts[0], jar_hash)
     payload = destination / 'release'
     payload.mkdir(parents=True)
+    shutil.copytree(transport_stage, payload / 'editor-reports/transport')
+    production_destination = payload / 'editor-reports/production'
+    production_destination.mkdir(parents=True)
+    shutil.copy2(ROOT / 'editor/reports/p3-production.json', production_destination / 'p3-production.json')
+    shutil.copytree(ROOT / 'editor/reports/p3-production-evidence', production_destination / 'p3-production-evidence')
+    shutil.copytree(ROOT / 'examples/p3', payload / 'examples/p3')
     shutil.copy2(artifacts[0], payload / 'kestra-amis-apps.jar')
     for source, target in [(build / 'reports', 'java-reports'), (build / 'test-results', 'java-results'),
                            (ROOT / 'ui/reports', 'ui-reports')]:
@@ -89,6 +116,7 @@ def stage(destination):
     (payload / 'contracts').mkdir()
     shutil.copy2(ROOT / 'contracts/p1-cases.json', payload / 'contracts/p1-cases.json')
     shutil.copy2(ROOT / 'contracts/p2-cases.json', payload / 'contracts/p2-cases.json')
+    shutil.copy2(ROOT / 'contracts/p3-cases.json', payload / 'contracts/p3-cases.json')
     transport_report = payload / 'ui-reports/p1-transport.json'
     transport = json.loads(transport_report.read_text())
     transport['jarSha256'] = jar_hash
@@ -106,7 +134,7 @@ def stage(destination):
         assert all(not entry.issym() and not entry.islnk() and not Path(entry.name).is_absolute()
                    and '..' not in Path(entry.name).parts for entry in source), 'Unsafe source snapshot'
     files = {str(path.relative_to(payload)): sha256(path) for path in sorted(payload.rglob('*')) if path.is_file()}
-    provenance = {'schemaVersion': 1, 'stage': 'P2', 'repository': 'ai-specs/kestra-plugin-amis-apps', 'commit': commit,
+    provenance = {'schemaVersion': 1, 'stage': 'P3', 'repository': 'ai-specs/kestra-plugin-amis-apps', 'commit': commit,
                   'runId': os.environ.get('GITHUB_RUN_ID'), 'sourceCi': source_ci,
                   'jarSha256': sha256(payload / 'kestra-amis-apps.jar'),
                   'host': json.loads((payload / 'host-provenance.json').read_text()), 'files': files,

@@ -1,0 +1,39 @@
+{
+  "id": "editor-app",
+  "namespace": "company.p3.team",
+  "inputs": [
+    {
+      "id": "name",
+      "type": "STRING",
+      "required": true
+    }
+  ],
+  "tasks": [
+    {
+      "id": "responseValue",
+      "type": "io.kestra.plugin.core.debug.Return",
+      "format": "{\"message\":\"{{ inputs.name }}\"}"
+    }
+  ],
+  "outputs": [
+    {
+      "id": "response",
+      "type": "JSON",
+      "value": "{{ outputs.responseValue.value }}"
+    }
+  ],
+  "triggers": [
+    {
+      "id": "home-page",
+      "type": "io.kestra.plugin.amis.apps.PageTrigger",
+      "pageId": "home",
+      "schema": "nsfile:///pages/home.json"
+    },
+    {
+      "id": "run-api",
+      "type": "io.kestra.plugin.amis.apps.ApiTrigger",
+      "apiId": "run",
+      "resultOutput": "response"
+    }
+  ]
+}

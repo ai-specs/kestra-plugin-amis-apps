@@ -49,6 +49,7 @@ import reactor.core.scheduler.Schedulers;
 @Singleton
 @Requires(property = "kestra.amis-apps.enabled", value = "true")
 public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1 {
+    private java.util.function.Supplier<io.kestra.plugin.amis.apps.editor.EditorHandler> editor;
     private final PublishedFlowAccess access;
     private final PublishedFlowInvocation invocation;
     private final PublishedExecutionResults results;
@@ -66,6 +67,9 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         RbacConfiguration configuration, RbacGate gate, RbacExecutionGate executionGate, FlowInputOutput inputs,
         FlowService flowService, ConditionService conditions, WebhookService webhooks,
         ExecutionRepositoryInterface executions, ExecutionOutputService outputService, FlowNamespaceFileReaderV1 namespaceFiles,
+        io.micronaut.context.BeanProvider<io.kestra.webserver.rbac.TypedAuthorizationGate> typedGate,
+        io.micronaut.context.BeanProvider<io.kestra.core.storages.NamespaceFactory> namespaces,
+        io.micronaut.context.BeanContext beanContext,
         CsrfConfiguration csrf, CsrfTokenGenerator<HttpRequest<?>> generator, CsrfTokenValidator<HttpRequest<?>> validator,
         @Value("${kestra.amis-apps.max-sync-concurrency:4}") int maxSyncConcurrency,
         @Value("${kestra.amis-apps.request-body-timeout:PT30S}") Duration bodyReadTimeout,
@@ -75,6 +79,16 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         this.results = new PublishedExecutionResults(access, executions, outputService::getOutputs, configuration, gate);
         this.assets = new RuntimeAssets();
         this.documents = new PageDocument(assets, csrf, generator, validator);
+        var editorAssets = new RuntimeAssets("META-INF/kestra/amis-apps/editor/");
+        this.editor = () -> {
+            if (!typedGate.isPresent() || !typedGate.isUnique() || !namespaces.isPresent() || !namespaces.isUnique())
+                throw failure(HttpStatus.SERVICE_UNAVAILABLE);
+            return new io.kestra.plugin.amis.apps.editor.EditorHandler(typedGate.get(), configuration, namespaces.get(),
+                () -> {
+                    return beanContext.getBean(io.micronaut.transaction.TransactionOperations.class,io.micronaut.inject.qualifiers.Qualifiers.byName("postgres"));
+                }, editorAssets,
+                new PageDocument(editorAssets, csrf, generator, validator));
+        };
         this.schemas = new PublishedFlowSchemas(namespaceFiles)::resolve;
         this.syncCapacity = new Semaphore(new RuntimeLimits(maxSyncConcurrency).maxSyncConcurrency());
         this.bodyReadTimeout = checkedBodyTimeout(bodyReadTimeout);
@@ -122,25 +136,31 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
     @Override public String id() { return "amis-apps"; }
 
     @Override public Optional<Target> match(HttpMethod method, String rawPath) {
-        return route(method, rawPath).map(route -> new Target(route.namespace(), route.kind().equals("pages")));
+        return route(method, rawPath).map(route -> new Target(route.namespace(), document(route)));
     }
 
     @Override public Publisher<MutableHttpResponse<?>> handle(HttpRequest<?> request, Target target) {
         return Mono.<MutableHttpResponse<?>>defer(() -> {
             Route route = route(request.getMethod(), request.getUri().getRawPath())
                 .orElseThrow(() -> failure(HttpStatus.NOT_FOUND));
-            if (!route.namespace().equals(target.namespace()) || target.documentReturn() != route.kind().equals("pages")) {
+            if (!route.namespace().equals(target.namespace()) || target.documentReturn() != document(route)) {
                 throw failure(HttpStatus.FORBIDDEN);
             }
             Authentication identity = request.getAttribute(SecurityFilter.AUTHENTICATION, Authentication.class).orElse(null);
             if (identity == null || identity.getName() == null || identity.getName().isBlank()) throw failure(HttpStatus.UNAUTHORIZED);
             return AuthorizationEvaluationContext.call(() -> access.lookupAfterEntry(route.namespace(), route.flowId()))
-                .flatMap(snapshot -> invocation.finishRequest().then(Mono.defer(() -> access.withFlowExecutionPermission(identity, snapshot,
+                .flatMap(snapshot -> invocation.finishRequest().then(Mono.defer(() -> {
+                    if (route.kind().startsWith("editor")) {
+                        if (editor == null) return Mono.error(failure(HttpStatus.SERVICE_UNAVAILABLE));
+                        return editor.get().handle(request, identity, snapshot, route.kind());
+                    }
+                    return access.withFlowExecutionPermission(identity, snapshot,
                     () -> {
                         requireExpectedRevision(request, snapshot);
                         return dispatch(request, identity, route, snapshot)
                             .map(response -> response.header("X-AMIS-Flow-Revision", snapshot.declarations().flowRevision().toString()));
-                    }))));
+                    });
+                })));
         }).switchIfEmpty(Mono.error(failure(HttpStatus.SERVICE_UNAVAILABLE)))
             .onErrorResume(RevisionConflictException.class, conflict -> Mono.<MutableHttpResponse<?>>just(HttpResponse.status(HttpStatus.CONFLICT)
                 .header("X-AMIS-Error-Code", "FLOW_REVISION_CONFLICT")
@@ -255,13 +275,26 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         return selected.declaration();
     }
 
+    private static boolean document(Route route) { return route.kind().equals("pages") || route.kind().equals("editor"); }
+
     private static Optional<Route> route(HttpMethod method, String path) {
         if (method == null || path == null || path.length() > 1024 || path.contains("%") || path.contains("\\") || path.contains("//")) return Optional.empty();
         String[] parts = path.split("/", -1);
-        if (parts.length < 5 || !parts[0].isEmpty()) return Optional.empty();
+        if (parts.length < 4 || !parts[0].isEmpty()) return Optional.empty();
         try {
             Identifiers.namespace(parts[1]); Identifiers.flowId(parts[2]);
             String kind = parts[3];
+            if (parts.length == 4 && kind.equals("editor") && method == HttpMethod.GET)
+                return Optional.of(new Route(parts[1], parts[2], "editor", "editor", null));
+            if (parts.length >= 5 && kind.equals("editor-assets") && (method == HttpMethod.GET || method == HttpMethod.HEAD)) {
+                String asset = String.join("/", java.util.Arrays.copyOfRange(parts,4,parts.length));
+                if (!asset.matches("[A-Za-z0-9_/-]+(?:[.][A-Za-z0-9_-]+)*") || asset.contains("/.") || asset.contains("//")) return Optional.empty();
+                return Optional.of(new Route(parts[1],parts[2],"editor-assets/"+asset,asset,null));
+            }
+            if (parts.length == 5 && kind.equals("editor-api") &&
+                (parts[4].equals("tree") && method == HttpMethod.GET || parts[4].equals("file") && (method == HttpMethod.GET || method == HttpMethod.PUT)))
+                return Optional.of(new Route(parts[1],parts[2],"editor-api/"+parts[4],parts[4],null));
+            if (parts.length < 5) return Optional.empty();
             if (kind.equals("assets") && (method == HttpMethod.GET || method == HttpMethod.HEAD)) {
                 String asset = path.substring(("/" + parts[1] + "/" + parts[2] + "/assets/").length());
                 if (asset.isEmpty() || asset.startsWith(".") || asset.contains("/.") || !asset.matches("[A-Za-z0-9_/-]+(?:[.][A-Za-z0-9_-]+)*")) return Optional.empty();

@@ -81,6 +81,28 @@ jobs:
           node scripts/run-p2-production.mjs .work/p2-ci-options.json
       - name: Verify pinned Gradle launcher ignores unrelated runner defaults
         run: python3 scripts/test-gradle-launcher.py
+      - name: Run P3 editor fixed transport and portable evidence gates
+        working-directory: editor
+        run: |
+          node --test tests/transport-report.test.mjs tests/offline.test.mjs
+          npx playwright test --config playwright.config.mjs
+          node scripts/check-transport-report.mjs
+          node tests/stage-report.mjs stage ../.work/p3-browser-tests/transport-summary.json ../.work/p3-browser-tests/artifact-stage
+          node tests/stage-report.mjs verify ../.work/p3-browser-tests/artifact-stage
+      - name: Run P3 production authentication storage and explicit policy matrix
+        run: |
+          node --input-type=module <<'JS'
+          import {readFileSync,writeFileSync} from 'node:fs';
+          import {resolve} from 'node:path';
+          import {createHash} from 'node:crypto';
+          const jar=resolve('build/libs/kestra-plugin-amis-apps-0.0.1-SNAPSHOT.jar');
+          writeFileSync('.work/p3-ci-options.json',JSON.stringify({schemaVersion:1,startIsolatedStack:true,
+            directory:resolve('.work/p3-ci-production'),port:18673,jar,
+            jarSha256:createHash('sha256').update(readFileSync(jar)).digest('hex')}),{mode:0o600});
+          JS
+          node scripts/run-p3-production.mjs .work/p3-ci-options.json
+          node scripts/check-p3-report.mjs "$(sha256sum build/libs/kestra-plugin-amis-apps-0.0.1-SNAPSHOT.jar | cut -d ' ' -f 1)"
+          node --test scripts/test-p3-semantics.mjs scripts/test-p3-run-isolation.mjs
       - name: Verify inherited image labels cannot claim the overlay source commit
         run: |
           mkdir -p .work/host-evidence-tests
@@ -89,6 +111,20 @@ jobs:
         run: python3 scripts/test-build-gates.py
       - name: Recheck restored inputs and artifact
         run: bash scripts/gradle.sh check
+      - name: Stage safe P3 failure diagnostics
+        if: failure()
+        run: |
+          if test -f .work/p3-browser-tests/transport-summary.json; then
+            node editor/scripts/stage-diagnostics.mjs
+          fi
+      - name: Upload P3 diagnostic evidence
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amis-p3-diagnostic-${{ github.sha }}
+          include-hidden-files: true
+          if-no-files-found: ignore
+          path: .work/p3-browser-tests/diagnostic-stage/
       - name: Upload foundation evidence, including failures
         if: always()
         uses: actions/upload-artifact@v4
@@ -110,6 +146,10 @@ jobs:
             examples/p2/
             contracts/p1-cases.json
             contracts/p2-cases.json
+            contracts/p3-cases.json
+            examples/p3/
+            editor/reports/
+            .work/p3-browser-tests/artifact-stage/
             .integration/host-public-types.txt
             .integration/host-flow-validation.txt
             .work/gate-tests/
