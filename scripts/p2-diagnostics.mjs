@@ -8,7 +8,27 @@ export function classifyP2Diagnostics({caseId,errors,requests,responses,expected
     const p=validateP16Recovery(evidence,requests,responses);
     const matches=requests.filter(r=>r.requestId===error.requestId&&r.documentId===error.documentId);
     const r=matches.length===1?matches[0]:null;
-    if(r&&r.method==='GET'&&r.path===p.target&&r.documentId===p.cancel.documentId&&r.source!=='browser-cookie-request-client'&&error.method==='GET'&&error.path===p.target&&r.at<=p.cancel.at&&error.at>=p.cancel.at&&error.at<=p.after.at&&p.cancel.at-r.at<=30000)proof={reason:'exact-P16-user-cancel-original-alpha-poll',requestId:r.requestId,executionId:p.id,status:'aborted',failure:'net::ERR_ABORTED'};
+    if(r&&r.method==='GET'&&r.path===p.target&&r.documentId===p.cancel.documentId&&r.source!=='browser-cookie-request-client'&&error.method==='GET'&&error.path===p.target){
+     const modern=Object.hasOwn(p.cancel,'startedAt')||Object.hasOwn(p.cancel,'completedAt');
+     const start=modern?p.cancel.startedAt:p.cancel.at,end=modern?p.cancel.completedAt:p.cancel.at;
+     assert(Number.isFinite(start)&&Number.isFinite(end)&&start>=0&&end>=0&&p.before.at<=start&&start<=end&&end<=p.after.at&&end-start<=30000);
+     if(modern)assert.equal(p.cancel.at,start);
+     assert(r.at<=end&&start-r.at<=30000&&error.at>=start&&error.at<=p.after.at);
+     if(modern){
+      assert(Number.isFinite(r.cdpTimestamp)&&Number.isFinite(r.cdpWallTime));
+      const raw=evidence.collectorEvents.filter(event=>event.kind==='request'&&event.requestId===r.requestId&&event.documentId===r.documentId);assert.equal(raw.length,1);assert.equal(raw[0].at,r.at);
+      assert.equal(raw[0].method,r.method);assert.equal(new URL(raw[0].url).pathname,r.path);assert.equal(raw[0].frameId,r.frameId);assert.equal(raw[0].loaderId,r.loaderId);assert(r.frameId&&r.loaderId);
+      assert.equal(raw[0].cdpTimestamp,r.cdpTimestamp);assert.equal(raw[0].cdpWallTime,r.cdpWallTime);assert(r.cdpTimestamp>=0&&r.cdpWallTime>=0);
+      const failed=evidence.collectorEvents.filter(event=>event.kind==='failed'&&event.requestId===r.requestId&&event.documentId===r.documentId);assert.equal(failed.length,1);
+      const terminal=evidence.collectorEvents.filter(event=>event.kind==='playwright-terminal'&&event.requestId===r.requestId&&event.documentId===r.documentId);assert.equal(terminal.length,1);
+      assert.equal(failed[0].errorText,'net::ERR_ABORTED');assert.equal(failed[0].cancelled,true);assert(Number.isFinite(failed[0].cdpTimestamp));
+      assert(failed[0].cdpTimestamp>=r.cdpTimestamp);assert(failed[0].at>=start&&failed[0].at<=p.after.at);
+      assert.equal(terminal[0].terminal,'failed');assert.equal(terminal[0].errorText,'net::ERR_ABORTED');assert(terminal[0].at>=failed[0].at&&terminal[0].at<=p.after.at);
+      assert(!evidence.collectorEvents.some(event=>event.kind==='response'&&event.requestId===r.requestId&&event.documentId===r.documentId));
+     }
+     assert(!responses.some(event=>event.requestId===r.requestId&&event.documentId===r.documentId));
+     proof={reason:'exact-P16-user-cancel-original-alpha-poll',requestId:r.requestId,executionId:p.id,status:'aborted',failure:'net::ERR_ABORTED'};
+    }
    }catch{}
   }
 

@@ -286,6 +286,13 @@ P2 恢复记录使用 `amis.execution.v2:{namespace}/{flowId}/{pageId}/{apiId}`�
 区域。两种显示路径不同，不得要求首次成功也出现恢复区域，或把一个 API 的恢复
 结果广播到所有表单。验收必须同时核对真实可见结果与持久化的类型化输出。
 
+取消诊断记录真实 click 调用区间 `startedAt/completedAt`，`at=startedAt`，区间不超过30秒。
+必须满足取消前 DOM ≤ startedAt ≤ completedAt ≤ 取消后 DOM；请求观测不得晚于 completedAt。
+CDP failed 与 Playwright failed 必须在 startedAt 至取消后 DOM 内，均为真实取消且无 HTTP response。
+保留 CDP `timestamp/wallTime`，只在同一协议时钟内比较，不与 Node 毫秒时间跨时钟比较。
+分类精确绑定 request/document/frame/loader、方法、规范 URL 和原 execution ID；退出后401，重新登录仅 GET 原 ID 并核对真实恢复结果，不重放 POST。
+历史报告继续使用旧严格规则；新增字段部分缺失不得补造，不扩大历史接受范围或整体忽略浏览器错误。
+
 ## P3 编辑器契约
 
 P3 使用独立编辑器文档与独立前端构建，运行页面不得装载 editor 依赖。

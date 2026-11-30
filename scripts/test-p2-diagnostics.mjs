@@ -59,6 +59,23 @@ function reloginFixture(){
  return {caseId:evidence.caseId,evidence,requests:api.requests,responses:api.responses,errors:[{source:'requestfailed',...poll,at:130,failure:'net::ERR_ABORTED'}]};
 }
 test('synthetic P16 exact cancellation with immutable action and original-ID recovery classified',()=>{const r=classifyP2Diagnostics(reloginFixture());assert.deepEqual(r.errors,[]);assert.equal(r.classifications[0].reason,'exact-P16-user-cancel-original-alpha-poll');});
+function scheduledP16(){
+ const f=reloginFixture(),r=f.requests.find(row=>row.requestId==='poll');
+ Object.assign(r,{at:125,frameId:'frame',loaderId:'loader',cdpTimestamp:1,cdpWallTime:2});
+ Object.assign(f.evidence.reloginCancelAction,{startedAt:120,completedAt:128});
+ f.evidence.collectorEvents=f.evidence.collectorEvents.map(row=>row.id==='cancel'?structuredClone(f.evidence.reloginCancelAction):row);
+ f.evidence.collectorEvents.push({id:'poll',kind:'request',...r,url:'http://local'+r.path},
+  {id:'failed',kind:'failed',requestId:r.requestId,documentId:r.documentId,at:130,cdpTimestamp:1.5,errorText:'net::ERR_ABORTED',cancelled:true},
+  {id:'terminal',kind:'playwright-terminal',requestId:r.requestId,documentId:r.documentId,at:131,terminal:'failed',errorText:'net::ERR_ABORTED'});
+ return f;
+}
+test('P16 request observed during bounded click scheduling interval is classified',()=>assert.deepEqual(classifyP2Diagnostics(scheduledP16()).errors,[]));
+for(const [name,change]of Object.entries({afterClick:f=>f.requests.find(row=>row.requestId==='poll').at=129,missingEnd:f=>delete f.evidence.reloginCancelAction.completedAt,
+ negative:f=>f.evidence.reloginCancelAction.startedAt=-1,infinite:f=>f.evidence.reloginCancelAction.completedAt=Infinity,
+ wrongDoc:f=>f.errors[0].documentId='other',wrongID:f=>f.errors[0].path+='other',response:f=>f.evidence.collectorEvents.push({kind:'response',requestId:'poll',documentId:'d1'}),
+ rawClock:f=>f.evidence.collectorEvents.find(row=>row.id==='poll').cdpTimestamp=-1,
+ rawURL:f=>f.evidence.collectorEvents.find(row=>row.id==='poll').url='http://local/other'}))
+ test('modern P16 scheduling refuses '+name,()=>{const f=scheduledP16();change(f);assert.equal(classifyP2Diagnostics(f).errors.length,1)});
 for(const [name,change]of [
  ['wrong case',f=>f.caseId='P2-P01-alpha'],
  ['missing cancel',f=>delete f.evidence.reloginCancelAction],
