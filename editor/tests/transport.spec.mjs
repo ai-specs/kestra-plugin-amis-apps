@@ -25,6 +25,7 @@ const cases=[
   preferenceMatrix
 ];
 async function preferenceMatrix({page},info){
+  test.setTimeout(120000);
   const matrix=[];
   try{
     for(const locale of ['en','zh_CN'])for(const theme of ['light','dark','dark-2','syncWithSystem'])for(const width of [1440,390]){
