@@ -1,12 +1,13 @@
 # kestra-plugin-amis-apps
 
-P3 编辑器当前为实施中源码，尚未完成生产验收、CI 或发布。独立前端位于 `editor/`，
+P3 编辑器的独立前端位于 `editor/`。所选版本必须核对成功 CI、正式产物及 provenance；
+完整阶段交付还要求部署仓的模式 A/B 组合验收。以下说明公开构建与使用契约。
 依赖、构建产物及 manifest 与 `ui/` 运行时分离。执行 `npm --prefix editor ci --include=dev --ignore-scripts`
 和 `npm --prefix editor run build` 可复验编辑器构建；前置条件与下方独立构建一致，
 包括已经核对的正式 `.integration/host-webserver.jar`。构建只读取本插件自己的共享偏好
 适配器及从正式 executable 提取的 SDK，不读取相邻仓源码。
 
-编辑器候选入口为 `/{namespace}/{flowId}/editor`，仅一个 HTTP provider 提供入口能力门。
+编辑器入口为 `/{namespace}/{flowId}/editor`，仅一个 HTTP provider 提供入口能力门。
 随后检查精确 Flow READ 和文件管理 READ/LIST/UPDATE；编辑器不要求 Flow EXECUTE，
 也不创建 execution。父级文件只读；保存只更新当前 namespace 中已存在的 JSON 文件。
 跨 JVM 的本插件 editor 保存使用 PostgreSQL 专属 advisory lock 与 If-Match；原生上传和
