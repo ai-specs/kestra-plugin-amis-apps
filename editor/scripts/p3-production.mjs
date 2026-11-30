@@ -29,7 +29,7 @@ process.on('SIGTERM',()=>{
 const namespace='company.p3.team',flowId='editor-app',filePath='/pages/home.json';
 const editorPath=`/${namespace}/${flowId}/editor`;
 const fileUrl=(ns=namespace,path=filePath)=>`${options.baseUrl}/${namespace}/${flowId}/editor-api/file?${new URLSearchParams({namespace:ns,path})}`;
-const original={type:'page',title:'P3 production initial',body:[{type:'tpl',tpl:'P3 production content'},{type:'input-text',name:'name',label:'Name'}]};
+const original={...JSON.parse(await readFile(resolve(root,'examples/p3/home.json'))),title:'P3 production initial'};
 const compose=args=>execFileSync('docker',['compose','-p',options.project,'-f',options.composePath,...args],{encoding:'utf8',maxBuffer:32*1024*1024});
 const rows=sql=>JSON.parse(compose(['exec','-T','postgres','psql','-U','amis_p1','-d','amis_p1','-At','-c',sql]).trim());
 async function ready(){
@@ -274,6 +274,7 @@ try{
     console.log('P3 direct PUT diagnostic status='+diagnostic.status()+' body='+diagnosticText);
     assert.equal(diagnostic.status(),200,'Direct authenticated conditional save failed before UI test');
     await page.reload();await page.getByRole('button',{name:'home',exact:true}).click();
+    await page.getByRole('heading',{name:'P3 direct HTTP diagnostic',exact:true}).click();
     await expect(page.locator('input[name="title"]')).toBeVisible();
     await page.locator('input[name="title"]').fill('P3 production UI saved');await page.locator('input[name="title"]').press('Tab');
     await expect(page.getByRole('heading',{name:'P3 production UI saved',exact:true})).toBeVisible();
@@ -287,6 +288,9 @@ try{
     const body=await jsonResponse(response);evidence.responses=[{method:'PUT',path:new URL(response.url()).pathname,status:response.status(),body}];
     assert.equal(response.status(),200);
     const bytes=await nativeBytes();assert.equal(sha256(bytes),body.sha256);assert.equal(JSON.parse(bytes).title,'P3 production UI saved');
+    const savedSchema=JSON.parse(bytes),savedForm=Array.isArray(savedSchema.body)?savedSchema.body.find(item=>item.id==='form-greeting'):savedSchema.body;
+    assert.equal(savedForm.api,original.body.api);
+    assert.deepEqual(savedForm.actions.map(({id,...action})=>action),original.body.actions);
     evidence.responses=[{method:'PUT',path:new URL(response.url()).pathname,status:200,body}];
     evidence.savedBytes={sha256:sha256(bytes),text:bytes.toString('utf8')};
     await page.goto(options.baseUrl+`/${namespace}/${flowId}/pages/home`);

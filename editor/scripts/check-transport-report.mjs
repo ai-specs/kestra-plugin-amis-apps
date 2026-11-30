@@ -12,7 +12,7 @@ export function checkSemantics(id,evidence,matrix){
   if(id==='P3-T04-visual-edit'){
     assert.equal(writes.length,1);assert.equal(writes[0].status,200);
     assert.equal(JSON.parse(writes[0].body).title,'P3 visual field saved');
-    assert.equal(JSON.parse(evidence.state.schema).title,'P3 visual field saved');assert.equal(evidence.state.version,2);
+    assert.equal(JSON.parse(evidence.state.schema).title,'P3 visual field saved');assert.equal(evidence.state.version,3);
     assert.equal(evidence.observation.status,'Saved and read back');
   }
   if(id==='P3-T10-conflict-preserves-draft'){

@@ -68,7 +68,20 @@ for(const [index,id] of plan.transport.entries())test(`TEST TRANSPORT ${id}`,asy
   page.on('console',message=>{if(message.type()==='error')errors.push({kind:'console',message:message.text(),location:message.location(),generation,document:page.url()});});
   page.on('pageerror',error=>errors.push({kind:'pageerror',message:error.message,generation,document:page.url()}));
   await request.post('/__test/reset');
+  if(id==='P3-T04-visual-edit'){
+    const example=JSON.parse(await readFile(new URL('../../examples/p3/home.json',import.meta.url)));
+    await request.post('/__test/seed',{data:{schema:{...example,title:'P3 initial'}}});
+  }
   await page.goto(endpoint);
   try{await cases[index]({page,request},info);expect(requests.filter(item=>/^https?:/.test(item.url)&&new URL(item.url).origin!=='http://127.0.0.1:4190'),'external network requests').toEqual([]);const expectedStatus=index===9?412:index===10?503:null;for(const error of errors)error.expected=expectedStatus!==null&&error.kind==='console'&&error.location?.url==='http://127.0.0.1:4190/company.team/app/editor-api/file?namespace=company.team&path=%2Fpage.json'&&error.message.startsWith(`Failed to load resource: the server responded with a status of ${expectedStatus} (`);expect(errors.filter(error=>!error.expected),'unexpected browser errors with document attribution').toEqual([]);}
-  finally{const box=page.getByRole('textbox',{name:'JSON schema'}),status=page.locator('#editor-root [role="status"]');const observation={draft:await box.count()?await box.inputValue():null,status:await status.count()?await status.textContent():null,visibleTitle:await page.getByRole('heading',{level:2}).allTextContents()};await info.attach('request-inventory',{body:JSON.stringify({scope:'TEST TRANSPORT ONLY; no production identity, authorization or persistence proof',requests,errors,observation,state:await state(request)}),contentType:'application/json'});}
+  finally{
+    const stored=await state(request);
+    if(id==='P3-T04-visual-edit'){
+      const example=JSON.parse(await readFile(new URL('../../examples/p3/home.json',import.meta.url)));
+      const saved=JSON.parse(stored.schema),form=Array.isArray(saved.body)?saved.body.find(item=>item.id==='form-greeting'):saved.body;
+      expect(form.api).toBe(example.body.api);
+      expect(form.actions.map(({id,...action})=>action)).toEqual(example.body.actions);
+    }
+    const box=page.getByRole('textbox',{name:'JSON schema'}),status=page.locator('#editor-root [role="status"]');const observation={draft:await box.count()?await box.inputValue():null,status:await status.count()?await status.textContent():null,visibleTitle:await page.getByRole('heading',{level:2}).allTextContents()};await info.attach('request-inventory',{body:JSON.stringify({scope:'TEST TRANSPORT ONLY; no production identity, authorization or persistence proof',requests,errors,observation,state:stored}),contentType:'application/json'});
+  }
 });

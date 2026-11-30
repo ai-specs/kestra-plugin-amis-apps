@@ -11,7 +11,7 @@ import './style.css';
 import contract from '../../ui/.host-sdk/contract.json';
 import {createPreferenceAdapter,requirePublishedPreferences} from '../../ui/src/preferences.mjs';
 import {messages} from './messages.mjs';
-import {offlineSchema,previewDocument,mergeVisual,prepareVisual} from './offline.mjs';
+import {visualSchema as offlineSchema,previewDocument,mergeVisual,prepareVisual} from './offline.mjs';
 import {requestGeneration} from './request-generation.mjs';
 import {visualDraft,saveEnabled} from './draft-state.mjs';
 const boot=JSON.parse(document.getElementById('editor-bootstrap').textContent);
