@@ -323,9 +323,9 @@ editor 专属锁；保存前能检测已发生的外部变更，但不保证外�
 
 精确新增矩阵由 contracts/p3-cases.json 固定；transport、生产和根仓组合分别验收。
 文件树先要求 namespace 的完整 LIST 查询许可，再有界枚举最多500个候选，并逐项执行
-精确 path 的 SINGLE READ。没有完整 LIST 许可时不得枚举。正式1765441的 gate 不支持
-NAMESPACE_FILE 的 RESTRICTED_IDS COMPLETE_QUERY；本阶段不宣称支持受限文件ID的LIST
-查询或任意READ/LIST文件ID子集交集。逐项读取过滤不能替代候选枚举的完整LIST前置许可。
+精确 path 的 SINGLE READ。没有完整 LIST 许可时不得枚举。本插件的目录枚举请求使用
+namespace 完整域，不消费受限文件 ID 的 LIST 查询域；本阶段不宣称支持任意 READ/LIST
+文件 ID 子集交集。逐项读取过滤不能替代候选枚举的完整 LIST 前置许可。
 目录节点从正式 children(directory,true) 返回的后代 metadata 合成；不要求用户重建父目录。
 该正式接口先物化列表，本插件随后检查500项并拒绝超限，不能宣称数据库端分页或预读取
 内存上限。合成目录不读取文件内容，文件内容仍要求精确READ。
