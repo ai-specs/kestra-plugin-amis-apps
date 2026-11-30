@@ -14,6 +14,18 @@ spec.loader.exec_module(release)
 
 
 class ReleasePackagingTest(unittest.TestCase):
+    def test_p3_transport_source_projection_must_match_commit_and_every_editor_file(self):
+        source=self.root/'editor/src'
+        source.mkdir(parents=True)
+        (source/'main.jsx').write_text('committed editor')
+        report={'inputs':{'sourceSHA':self.commit,'source':{'main.jsx':release.sha256(source/'main.jsx')}}}
+        release.verify_transport_source(report)
+        forged=json.loads(json.dumps(report));forged['inputs']['sourceSHA']='0'*40
+        with self.assertRaisesRegex(AssertionError,'commit differs'):release.verify_transport_source(forged)
+        forged=json.loads(json.dumps(report));forged['inputs']['source']['main.jsx']='a'*64
+        with self.assertRaisesRegex(AssertionError,'projection differs'):release.verify_transport_source(forged)
+        forged=json.loads(json.dumps(report));forged['inputs']['source']['extra.jsx']='b'*64
+        with self.assertRaisesRegex(AssertionError,'projection differs'):release.verify_transport_source(forged)
     def test_p3_transport_snapshot_must_match_actual_jar_bytes(self):
         snapshot=self.p3_fixture/'snapshot/dist'
         snapshot.mkdir(parents=True)

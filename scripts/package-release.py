@@ -60,6 +60,15 @@ def verify_editor_snapshot(artifact, snapshot):
         assert expected and actual == expected, 'Transport snapshot differs from the actual published editor jar assets'
 
 
+def verify_transport_source(report):
+    commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
+    inputs = report['inputs']
+    assert inputs['sourceSHA'] == commit, 'P3 transport source commit differs'
+    source = ROOT / 'editor/src'
+    expected = {path.relative_to(source).as_posix(): sha256(path) for path in sorted(source.rglob('*')) if path.is_file()}
+    assert expected and inputs['source'] == expected, 'P3 transport editor source projection differs'
+
+
 def verify_p3_inputs(artifact, jar_hash):
     assert (ROOT / 'contracts/p3-cases.json').is_file(), 'Missing fixed P3 manifest'
     assert (ROOT / 'editor/reports/p3-production.json').is_file(), 'Missing P3 production report'
@@ -67,6 +76,7 @@ def verify_p3_inputs(artifact, jar_hash):
     subprocess.check_call(['node', str(ROOT / 'scripts/check-p3-report.mjs'), jar_hash], cwd=ROOT)
     transport_stage = ROOT / '.work/p3-browser-tests/artifact-stage'
     subprocess.check_call(['node', str(ROOT / 'editor/tests/stage-report.mjs'), 'verify', str(transport_stage)], cwd=ROOT)
+    verify_transport_source(json.loads((transport_stage / 'transport-summary.json').read_text()))
     verify_editor_snapshot(artifact, transport_stage / 'snapshot/dist')
     return transport_stage
 

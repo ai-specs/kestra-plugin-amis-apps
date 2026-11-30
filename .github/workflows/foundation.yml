@@ -84,7 +84,7 @@ jobs:
       - name: Run P3 editor fixed transport and portable evidence gates
         working-directory: editor
         run: |
-          node --test tests/transport-report.test.mjs tests/offline.test.mjs
+          node --test tests/transport-report.test.mjs tests/offline.test.mjs tests/stage-diagnostics.test.mjs
           npx playwright test --config playwright.config.mjs
           node scripts/check-transport-report.mjs
           node tests/stage-report.mjs stage ../.work/p3-browser-tests/transport-summary.json ../.work/p3-browser-tests/artifact-stage
@@ -125,6 +125,14 @@ jobs:
           include-hidden-files: true
           if-no-files-found: ignore
           path: .work/p3-browser-tests/diagnostic-stage/
+      - name: Upload P3 production public evidence independently
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: amis-p3-production-diagnostic-${{ github.sha }}
+          include-hidden-files: true
+          if-no-files-found: ignore
+          path: .work/p3-ci-production/public-evidence/
       - name: Upload foundation evidence, including failures
         if: always()
         uses: actions/upload-artifact@v4
