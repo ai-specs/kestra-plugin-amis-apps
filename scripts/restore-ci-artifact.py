@@ -7,7 +7,7 @@ import shutil
 import subprocess
 import sys
 
-GENERATED_TREES = ('build/libs', 'build/reports', 'build/test-results', 'ui/reports', 'editor/reports', '.work/p3-browser-tests/artifact-stage')
+GENERATED_TREES = ('build/libs', 'build/reports', 'build/test-results', 'ui/reports', 'editor/reports', '.work/p3-browser-tests/artifact-stage', '.work/editor-experience/stage')
 GENERATED_FILES = ('.integration/host-provenance.json', '.integration/host-public-types.txt', '.integration/host-flow-validation.txt')
 # Uploaded diagnostics are validated as regular paths but are not packaging inputs.
 DIAGNOSTICS = ('ui/test-results', 'ui/test-results-preferences-red', 'ui/test-results-p1', 'ui/test-results-p2', '.work/gate-tests', '.work/host-evidence-tests')

@@ -78,6 +78,19 @@ def verify_p3_inputs(artifact, jar_hash):
     subprocess.check_call(['node', str(ROOT / 'editor/tests/stage-report.mjs'), 'verify', str(transport_stage)], cwd=ROOT)
     verify_transport_source(json.loads((transport_stage / 'transport-summary.json').read_text()))
     verify_editor_snapshot(artifact, transport_stage / 'snapshot/dist')
+    experience_root = ROOT / '.work/editor-experience/stage'
+    experience = json.loads((experience_root / 'report.json').read_text())
+    assert (experience['passed'], experience['failed'], experience['skipped'], experience['notRun']) == (5, 0, 0, 0), 'Native editor experience did not pass'
+    assert experience['inputs']['commit'] == subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(), 'Native editor experience commit differs'
+    assert experience['inputs']['source'] == {path.relative_to(ROOT / 'editor/src').as_posix(): sha256(path) for path in (ROOT / 'editor/src').rglob('*') if path.is_file()}, 'Native editor experience source differs'
+    assert experience['inputs']['assets'] == {path.relative_to(transport_stage / 'snapshot/dist').as_posix(): sha256(path) for path in (transport_stage / 'snapshot/dist').rglob('*') if path.is_file()}, 'Native editor experience assets differ'
+    assert len(experience['cases']) == 5 and len({case['name'] for case in experience['cases']}) == 5
+    for case in experience['cases']:
+        assert case['status'] == 'passed' and case['attachments']
+        for attachment in case['attachments']:
+            path = experience_root / attachment['path']
+            assert path.resolve().is_relative_to(experience_root.resolve()) and not path.is_symlink()
+            assert sha256(path) == attachment['sha256'], 'Native editor screenshot differs'
     return transport_stage
 
 
@@ -111,6 +124,7 @@ def stage(destination):
     payload = destination / 'release'
     payload.mkdir(parents=True)
     shutil.copytree(transport_stage, payload / 'editor-reports/transport')
+    shutil.copytree(ROOT / '.work/editor-experience/stage', payload / 'editor-reports/experience')
     production_destination = payload / 'editor-reports/production'
     production_destination.mkdir(parents=True)
     shutil.copy2(ROOT / 'editor/reports/p3-production.json', production_destination / 'p3-production.json')

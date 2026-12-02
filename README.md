@@ -33,7 +33,7 @@ RBAC 提供统一权限策略，部署仓负责正式输入、Compose 和模式 
 ### Flow 声明模型
 
 通过宿主 Flow 管理入口，保存 [p1-async.yaml](examples/p1/p1-async.yaml) 的完整内容。
-该文件是合法 JSON 格式的 YAML，namespace 为 `company.p1`，Flow ID 为 `p1-async`；
+该文件使用 YAML 块结构，namespace 为 `company.p1`，Flow ID 为 `p1-async`；
 页面 ID 为 `home`，API ID 为 `run`。不要只复制其中的 trigger。
 
 示例把业务 JSON 放在 `io.kestra.plugin.core.debug.Return` 任务 `responseValue` 的
@@ -66,7 +66,10 @@ schema 可以读取当前或父级文件，不另加文件级授权；编辑管�
 ## 编辑页面
 
 访问 `/{namespace}/{flowId}/editor`。编辑器显示该 Flow 声明的页面及 namespace 文件树，
-支持打开 JSON、可视化编辑、受限草稿预览、保存和刷新读回。运行页面与编辑器分别构建，
+编辑工作区直接使用 `amis-editor` 整体组件，组件面板、画布、属性面板及撤销重做由该组件提供，
+不是本插件仿制的编辑布局。支持桌面/手机画布、JSON 编辑、保存和刷新读回。
+草稿预览在隔离文档中使用同一组件的原生预览模式，不执行业务 API；
+要验证 API 和完整交互，使用“运行已保存页面”。运行页面与编辑器分别构建，
 页面运行时不装载编辑器大包。
 
 编辑器要求精确 Flow READ 与对应文件管理 READ/LIST/UPDATE，不要求 Flow EXECUTE，

@@ -3,7 +3,7 @@
 ## P1 公开示例与独立生产门
 
 `examples/p1/scenarios.json` 是公开示例入口，包含 7 个单页面、单 API Flow 及其
-schema 路径。`.yaml` 文件使用合法的 JSON 格式 YAML，交由宿主原生 Flow API 解析。
+schema 路径。公开 `.yaml` 文件均使用常规块式 YAML，交由宿主原生 Flow API 解析。
 各 Flow namespace 为 `company.p1`，pageId 为 `home`，apiId 为 `run`；页面 API 都是
 显式 POST。schema 保存目标由 `namespaceFile` 明确指定。输入 `action` 支持
 `save/slow/fail/pause/init/query/conditional`，不通过 body 替换 apiId。

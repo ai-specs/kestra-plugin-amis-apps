@@ -32,7 +32,7 @@ export function visualSchema(value) {
   restoreIds(value,result);
   return result;
 }
-export function previewDocument(script,css,schema,nonce,origin,assetPath,scriptBytes) {
+export function previewDocument(script,css,schema,nonce,origin,assetPath,scriptBytes,preferences={}) {
   const escaped=JSON.stringify(offlineSchema(schema)).replaceAll('<','\\u003c');
   const policy=`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; media-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'`;
   if(!/^[a-f0-9]{32}$/.test(nonce))throw Error('Invalid preview nonce');
@@ -42,7 +42,9 @@ export function previewDocument(script,css,schema,nonce,origin,assetPath,scriptB
     ||target.username||target.password||target.search||target.hash
     ||!/^\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/editor-assets\/preview\.js$/.test(assetPath))throw Error('Invalid preview script');
   if(typeof scriptBytes!=='string'||/<\/script/i.test(scriptBytes))throw Error('Unsafe preview script bytes');
-  return `<!doctype html><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${css.replace(/<\/style/gi,'< /style')}</style><div id="preview"></div><script id="preview-schema" type="application/json">${escaped}</script><script nonce="${nonce}">${scriptBytes}</script>`;
+  const theme=preferences.theme==='dark'?'dark':'cxd';
+  const locale=preferences.locale==='zh_CN'?'zh-CN':'en-US';
+  return `<!doctype html><html lang="${locale}"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${css.replace(/<\/style/gi,'< /style')}</style><div id="preview" data-theme="${theme}"></div><script id="preview-schema" type="application/json">${escaped}</script><script nonce="${nonce}">${scriptBytes}</script></html>`;
 }
 export function mergeVisual(original,edited) {
   const originals=new Map(),seen=new Set();

@@ -81,7 +81,7 @@ val buildEditor = tasks.register<Exec>("buildEditor") {
     commandLine("npm", "run", "build")
     inputs.dir("editor/src")
     inputs.dir("editor/scripts")
-    inputs.files("editor/index.html", "editor/vite.config.mjs", "editor/package-lock.json")
+    inputs.files("editor/index.html", "editor/vite.config.mjs", "editor/vite.preview.config.mjs", "editor/package.json", "editor/package-lock.json")
     outputs.dir("editor/dist")
 }
 val verifyRuntimeTranslations = tasks.register<Exec>("verifyRuntimeTranslations") {

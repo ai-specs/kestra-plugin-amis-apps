@@ -25,7 +25,8 @@ class P1ExamplesTest {
                 assertEquals("{{ outputs.responseValue.value }}", flow.getOutputs().get(0).getValue());
                 assertInstanceOf(io.kestra.plugin.core.debug.Return.class, flow.getTasks().get(0));
                 assertEquals("responseValue", flow.getTasks().get(0).getId());
-                var declaration = io.kestra.core.serializers.JacksonMapper.ofJson().readTree(Files.readString(path));
+                var declaration = io.kestra.core.serializers.JacksonMapper.ofJson().valueToTree(
+                    YamlParser.parse(Files.readString(path), java.util.Map.class));
                 assertEquals("JSON", declaration.path("outputs").get(0).path("type").asText());
                 assertTrue(declaration.path("tasks").get(0).path("format").asText().contains("| toJson"));
             }

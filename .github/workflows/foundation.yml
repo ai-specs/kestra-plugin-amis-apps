@@ -105,6 +105,11 @@ jobs:
           node scripts/check-transport-report.mjs
           node tests/stage-report.mjs stage ../.work/p3-browser-tests/transport-summary.json ../.work/p3-browser-tests/artifact-stage
           node tests/stage-report.mjs verify ../.work/p3-browser-tests/artifact-stage
+      - name: Verify native editor components history and save feedback
+        working-directory: editor
+        run: |
+          npx playwright test --config playwright.experience.config.mjs
+          node scripts/stage-experience-report.mjs
       - name: Run P3 production authentication storage and explicit policy matrix
         run: |
           node --input-type=module <<'JS'
@@ -174,6 +179,7 @@ jobs:
             examples/p3/
             editor/reports/
             .work/p3-browser-tests/artifact-stage/
+            .work/editor-experience/stage/
             .integration/host-public-types.txt
             .integration/host-flow-validation.txt
             .work/gate-tests/

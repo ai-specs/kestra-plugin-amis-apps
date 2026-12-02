@@ -59,6 +59,9 @@ class ReleasePackagingTest(unittest.TestCase):
         self.addCleanup(self.root_patch.stop)
         self.p3_fixture = self.root / '.work/p3-browser-tests/artifact-stage'
         self.p3_fixture.mkdir(parents=True)
+        experience = self.root / '.work/editor-experience/stage'
+        experience.mkdir(parents=True)
+        (experience / 'report.json').write_text('{"synthetic":true}')
         self.real_p3_verifier = release.verify_p3_inputs
         p3_patch = patch.object(release, 'verify_p3_inputs', return_value=self.p3_fixture)
         p3_patch.start()

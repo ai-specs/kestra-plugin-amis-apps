@@ -74,3 +74,14 @@ test('AMIS visual callback changes draft and enables Save after load busy ends',
   assert.equal(JSON.parse(draft).title,'changed');assert.equal(saveEnabled(file,draft,false),true);
   assert.equal(saveEnabled(file,draft,true),false);assert.equal(saveEnabled({...file,canWrite:false},draft,false),false);
 });
+test('native inserted components without IDs receive identity without losing protected APIs',()=>{
+  const original=prepareVisual({type:'page',body:[{type:'form',api:'post:run',body:[]}]});
+  const edited=structuredClone(original);
+  edited.body.push({type:'input-text',name:'newField',label:'New field'});
+  const saved=JSON.parse(visualDraft(original,edited));
+  assert.equal(saved.body[0].api,'post:run');
+  assert.equal(saved.body[1].label,'New field');
+  assert.match(saved.body[1].id,/^u:/);
+  const duplicate={...edited,body:[edited.body[0],edited.body[0]]};
+  assert.throws(()=>visualDraft(original,duplicate));
+});

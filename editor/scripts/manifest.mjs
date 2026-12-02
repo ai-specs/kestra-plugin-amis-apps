@@ -5,16 +5,23 @@ const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=
 const assets={};
 const previewScript=await readFile('dist/assets/preview.js','utf8');
 await writeFile('dist/assets/preview.js',previewScript.replace(/<\/script/gi,'<\\/script'));
-let previewCss=await readFile('node_modules/amis/lib/themes/cxd.css','utf8');
-const urls=[...new Set([...previewCss.matchAll(/url\(([^)]+)\)/g)].map(match=>match[1].replace(/^["']|["']$/g,'')))];
-for(const url of urls){
-  if(url.startsWith('data:')||url.startsWith('#'))continue;
-  if(/^(https?:|\/\/)/.test(url))throw Error('External preview CSS asset');
-  const file=new URL(url.split(/[?#]/)[0],new URL('../node_modules/amis/lib/themes/cxd.css',new URL('../',import.meta.url)));
-  const bytes=await readFile(file);
-  previewCss=previewCss.replaceAll(url,`data:${types[extname(file.pathname)]||'application/octet-stream'};base64,${bytes.toString('base64')}`);
+async function inlineCss(sourcePath){
+  const source=new URL('../'+sourcePath,import.meta.url);
+  let css=await readFile(source,'utf8');
+  const urls=[...new Set([...css.matchAll(/url\(([^)]+)\)/g)].map(match=>match[1].replace(/^["']|["']$/g,'')))];
+  for(const url of urls){
+    if(url.startsWith('data:')||url.startsWith('#'))continue;
+    if(/^(https?:|\/\/)/.test(url))throw Error('External preview CSS asset');
+    const file=new URL(url.split(/[?#]/)[0],source);
+    const bytes=await readFile(file);
+    css=css.replaceAll(url,`data:${types[extname(file.pathname)]||'application/octet-stream'};base64,${bytes.toString('base64')}`);
+  }
+  return css;
 }
+const previewCss=(await Promise.all(['node_modules/amis/lib/themes/cxd.css','node_modules/amis-editor-core/lib/style.css'].map(inlineCss))).join('\n');
 await writeFile('dist/assets/preview.css',previewCss);
+const previewDarkCss=(await Promise.all(['node_modules/amis/lib/themes/dark.css','node_modules/amis-editor-core/lib/style.css'].map(inlineCss))).join('\n');
+await writeFile('dist/assets/preview-dark.css',previewDarkCss);
 async function visit(dir,prefix=''){for(const entry of await readdir(dir,{withFileTypes:true})){const path=prefix+entry.name;if(entry.isDirectory())await visit(dir+'/'+entry.name,path+'/');else if(path!=='runtime-manifest.json'){const bytes=await readFile(dir+'/'+entry.name);const contentType=types[extname(path)];if(!contentType)throw Error('Unknown editor asset '+path);assets[path]={sha256:createHash('sha256').update(bytes).digest('hex'),contentType};}}}
 await visit('dist');
 let html=await readFile('dist/index.html','utf8');
