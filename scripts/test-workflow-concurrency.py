@@ -93,6 +93,14 @@ class PublicationWorkflowTest(unittest.TestCase):
 
 
 class WorkflowConcurrencyTest(unittest.TestCase):
+    def test_documentation_only_changes_do_not_start_checks(self):
+        root = pathlib.Path(__file__).resolve().parents[1]
+        workflow = yaml.safe_load((root / '.github/workflows/foundation.yml').read_text())
+        trigger = workflow.get('on', workflow.get(True))
+        for event in ['push', 'pull_request']:
+            self.assertEqual(trigger[event]['paths-ignore'], ['docs/**', '*.md', '**/*.md'])
+        self.assertIn('workflow_dispatch', trigger)
+
     def test_latest_run_replaces_same_branch_or_pull_request(self):
         root = pathlib.Path(__file__).resolve().parents[1]
         workflow = yaml.safe_load((root / '.github/workflows/foundation.yml').read_text())

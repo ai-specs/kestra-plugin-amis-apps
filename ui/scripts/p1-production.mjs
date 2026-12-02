@@ -260,6 +260,7 @@ try {
     const created=responses.slice(start).find(value=>value.method==='POST');
     await page.getByRole('button',{name:'Cancel request',exact:true}).click();await expect(page.getByRole('alert')).toContainText('Request cancelled');
     // Clear the production session through the real exit link. An unauthenticated query must not reveal the prior result.
+    evidence.signedOutNavigation={executionId:created.executionId,httpWaitCancelled:true,drained:await drainResponses(pendingResponses)};
     await page.getByRole('banner').getByRole('link',{name:'Sign out / switch account',exact:true}).click();
     await expect(page.locator('input[name="username"]')).toBeVisible();
     currentObservation.http=expectedHttp={url:options.baseUrl+apiPath('p1-async')+'/executions/'+created.executionId,status:401};
