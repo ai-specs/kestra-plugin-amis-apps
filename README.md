@@ -2,6 +2,9 @@
 
 每个正式 Release 的发布文字说明 jar、完整报告 ZIP、来源 manifest 和 `SHA256SUMS` 的用途，
 提供摘要检查命令、编译宿主和成功源 CI 链接，并提醒替换 jar 后重启 JVM。
+当前没有语义版本发布分支，GitHub Latest 与轻量 `dev` tag 均跟随最新成功发布的提交。
+`dev` 是渠道指针，不重复创建一套 Release 资产；旧提交晚完成不得倒退渠道。
+固定部署继续使用 `commit-<40位SHA>` Release ID 与资产摘要，不使用浮动渠道。
 
 P3 编辑器的独立前端位于 `editor/`。所选版本必须核对成功 CI、正式产物及 provenance；
 完整阶段交付还要求部署仓的模式 A/B 组合验收。以下说明公开构建与使用契约。

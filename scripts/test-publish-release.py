@@ -484,7 +484,7 @@ class ReleasePublicationTests(unittest.TestCase):
         self.assertIn('actions: read', workflow)
         self.assertNotIn('packages:', workflow)
         self.assertIn('cancel-in-progress: false', workflow)
-        self.assertIn('plugin-release-${{ github.event.workflow_run.head_sha }}', workflow)
+        self.assertIn('group: plugin-release-${{ github.repository }}', workflow)
         self.assertIn('scripts/test-publish-release.py', workflow)
         for forbidden in ['docker/', 'docker ', './gradlew', 'gradle.sh', 'npm run build']:
             self.assertNotIn(forbidden, workflow)

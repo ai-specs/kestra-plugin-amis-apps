@@ -10,7 +10,7 @@ permissions:
   actions: read
 
 concurrency:
-  group: plugin-release-${{ github.event.workflow_run.head_sha }}
+  group: plugin-release-${{ github.repository }}
   cancel-in-progress: false
 
 jobs:
@@ -77,12 +77,18 @@ jobs:
             .work/publication-receipt.json
             .work/release-image/release/release-provenance.json
       - name: Verify persistent Release publication protocol
-        run: python3 scripts/test-publish-release.py
+        run: |
+          python3 scripts/test-publish-release.py
+          python3 scripts/test-release-channels.py
       - name: Promote the exact uploaded ZIP to a permanent commit Release
         env:
           GH_TOKEN: ${{ github.token }}
           PUBLISHED_ARTIFACT_ID: ${{ steps.publish.outputs.artifact-id }}
         run: python3 scripts/publish-release.py .work/plugin-release
+      - name: Advance Latest and dev without moving exact commit tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/update-release-channels.py .work/plugin-release/release-receipt.json
       - name: Upload verified persistent Release receipt
         uses: actions/upload-artifact@v4
         with:
