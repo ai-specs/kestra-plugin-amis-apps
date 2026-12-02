@@ -43,7 +43,10 @@ for (const locale of ['en', 'zh-CN']) for (const theme of ['light', 'dark']) for
   test(`P1 TRANSPORT controls ${locale} ${theme} ${width}`, async ({page}) => {
     await page.setViewportSize({width: width === 'desktop' ? 1280 : 390, height: 900});
     await page.addInitScript(({locale, theme}) => {localStorage.setItem('lang', locale); localStorage.setItem('theme', theme);}, {locale, theme});
-    const evidence = await setup(page, pageSchema(controlsForm));
+    const evidence = await setup(page, pageSchema({...controlsForm, body: [
+      ...controlsForm.body,
+      {type: 'tpl', tpl: 'Current tag: ${tags[0]}'}
+    ]}));
     await page.locator('input[name="name"]').fill('CHANGED');
     await page.locator('input[name="quantity"]').fill('7');
     await page.locator('.cxd-Select, .dark-Select').first().click();
@@ -59,7 +62,12 @@ for (const locale of ['en', 'zh-CN']) for (const theme of ['light', 'dark']) for
     }
     await page.getByRole('checkbox').locator('..').click();
     await page.locator('input[name="details"]').fill('conditional');
-    await page.getByRole('textbox').last().fill('updated');
+    const tagInput = page.getByRole('textbox').last();
+    await tagInput.fill('updated');
+    await tagInput.press('Tab');
+    await expect(tagInput).not.toBeFocused();
+    await expect(tagInput).toHaveValue('updated');
+    await expect(page.getByText('Current tag: updated', {exact: true})).toBeVisible();
     await page.getByRole('button', {name: 'Save changed data', exact: true}).click();
     await expect(page.getByText('Saved: CHANGED', {exact: true})).toBeVisible();
     expect(evidence.writes).toHaveLength(1);
