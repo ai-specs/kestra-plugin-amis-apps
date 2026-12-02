@@ -174,6 +174,46 @@ schema 可以读取当前或父级文件，不另加文件级授权；编辑管�
 
 ### 独立产物与报告发布
 
+正式长期分发入口为本仓 GitHub Release，tag 为 `commit-<完整 40 位源码提交>`。
+独立 `publish.yml` 保留下述 source CI 恢复、打包、Actions 上传及历史回执流程，再将
+刚上传的 `kestra-amis-apps` artifact ZIP 原始字节推广为持久 Release，不重新编译 jar。
+此发布机制须由所选提交的源 CI、发布 CI 及实际下载审计确认，文档不代表某版本已发布。
+
+Release 精确包含 `kestra-amis-apps.jar`、`plugin-bundle.zip`、`plugin-release.json`、
+`SHA256SUMS` 四个资产。ZIP 保留完整 Java/UI/P1/P2/P3 报告、examples、source.tar、
+隐藏文件和原 release-provenance.json。manifest 的 schemaVersion 为 1，记录
+repository、commit、tagName、成功 sourceCi 快照、publisher 身份、host 镜像与 executable
+SHA-256、jar hash、bundle hash 及 Actions artifact 的 ID、name、run ID、digest。
+SHA256SUMS 只列 jar、ZIP、manifest，不对自身计算循环摘要。
+manifest 的 `sourceCiEvidence` 原样保留实际 `gh run view --json headSha,status,conclusion,url,jobs`
+结果，包含真实 job databaseId、步骤及状态，后续审计不依赖源 CI API 仍可访问。
+
+发布核对实际 ZIP 摘要、安全路径、jar/host、payload provenance 的 sourceCi 与完整文件 hash。
+先创建 draft，上传后重新下载核验四个资产，再公开且不设为 latest；tag 必须解析到精确
+源码 commit，支持轻量及 annotated tag，不移动或删除 tag。正式资产不覆盖：
+同 commit、host、jar 且全部资产验证成功时保留原 manifest/报告并发出新的验证回执。
+冲突的正式发布或 draft 必须由维护者审查；匹配 draft 仅补齐缺少的资产，不使用 clobber。
+回执记录实际 API 的 `immutable` 状态，不修改仓库设置，也不在设置关闭时宣称不可变。
+
+新增验证回执 artifact 为 `plugin-release-<完整 commit>`，保留 90 天，包含
+`release-receipt.json`，记录 Release ID、source/publisher run ID、commit、host/jar hash
+及四个资产的 ID、name、digest。初次选用必须核对源 CI、发布 CI 和该回执成功；
+幂等验证可以来自新的 publisher run，原 manifest 创建者身份保持。
+后续部署固定 Release/asset ID 与 digest，验证 tag、manifest、SHA256SUMS、jar/ZIP 一致性
+及全部既有报告，不依赖 Actions artifact 或历史 CI API 的持续可用性。
+Release 不受 Actions 保留期限制，但维护者仍可删除，部署方应备份已核对输入。
+
+在新目录下载全部长期资产（先设置已核对的 SOURCE_COMMIT 与不存在的目标目录）：
+
+```bash
+gh release download "commit-$SOURCE_COMMIT" --repo ai-specs/kestra-plugin-amis-apps --dir "$RELEASE_DIRECTORY"
+cd "$RELEASE_DIRECTORY"
+shasum -a 256 -c SHA256SUMS
+```
+
+该命令不替代固定资产 ID、来源、provenance、全部报告及根仓组合审计。
+以下 Actions 流程继续服务于 CI 证据及历史消费者，保留期不限制 Release 资产。
+
 push CI 上传 GitHub Actions artifact。独立发布 workflow 只在该源 CI 已经 completed/success
 后下载其原始 artifact 到全新 `.work/source-ci-artifact`，核对 tracked 示例与矩阵字节且不覆盖源码，
 仅恢复打包所需生成报告和产物，不重新编译，再上传正式 GitHub Actions artifact
@@ -207,7 +247,7 @@ gh run download "$PUBLISH_RUN_ID" --repo ai-specs/kestra-plugin-amis-apps --name
 使用现有 `docker login ghcr.io` 配置；不得把凭据写入脚本、参数日志或 Git。
 跨私有仓读取包需要实际包访问授权，仅声明 `packages: read` 不保证可读。
 检查源 CI workflow 使用 `github.token` 和 `packages: read` 读取宿主；独立发布 workflow
-仅使用 `contents: read` 和 `actions: read`，不构建镜像，也不登录或推送 GHCR。
+仅使用 `contents: write` 和 `actions: read` 发布 Release，不构建镜像，也不登录或推送 GHCR。
 宿主 GHCR package
 的 Manage Actions access，授予本仓 Read；无需新增 PAT 或 repository secret。
 包访问必须以本仓 workflow 的实际下载日志核对；下载成功不能替代后续构建与测试通过。
@@ -221,6 +261,7 @@ python3 scripts/test-gradle-launcher.py
 python3 scripts/test-build-gates.py
 python3 scripts/test-runtime-assets.py
 python3 scripts/test-package-release.py
+python3 scripts/test-publish-release.py
 cd ui
 npx playwright install chromium
 npm run test:chromium

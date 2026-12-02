@@ -19,15 +19,16 @@ class PublicationWorkflowTest(unittest.TestCase):
         trigger = self.workflow.get('on', self.workflow.get(True))
         self.assertEqual(trigger, {'workflow_run': {
             'workflows': ['AMIS independent checks'], 'types': ['completed']}})
-        self.assertEqual(self.workflow['permissions'], {'contents': 'read', 'actions': 'read'})
+        self.assertEqual(self.workflow['permissions'], {'contents': 'write', 'actions': 'read'})
         self.assertEqual(self.workflow['jobs']['publish']['if'],
                          "github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.head_repository.full_name == github.repository")
         self.assertEqual(self.steps[0]['with']['ref'], '${{ github.event.workflow_run.head_sha }}')
-        restore = self.steps[1]
+        restore = next(step for step in self.steps if step.get('name') == 'Download the successful source run artifact without rebuilding')
         self.assertIn('gh run download "$SOURCE_RUN_ID"', restore['run'])
         self.assertIn('--name "amis-foundation-$SOURCE_SHA"', restore['run'])
         self.assertIn('python3 scripts/restore-ci-artifact.py . .work/source-ci-artifact', restore['run'])
-        self.assertEqual(self.steps[2]['run'], 'python3 scripts/package-release.py .work/release-image')
+        staging = next(step for step in self.steps if step.get('name') == 'Stage exact tested bytes and completed source CI proof')
+        self.assertEqual(staging['run'], 'python3 scripts/package-release.py .work/release-image')
         self.assertFalse(any(step.get('uses', '').startswith('docker/') for step in self.steps))
         commands = '\n'.join(step.get('run', '') for step in self.steps)
         for forbidden in ['gradle', 'npm ', 'docker ', 'prepare-host.sh']:
@@ -35,8 +36,9 @@ class PublicationWorkflowTest(unittest.TestCase):
 
     def test_release_and_receipt_are_separate_complete_artifacts(self):
         uploads = [step for step in self.steps if step.get('uses') == 'actions/upload-artifact@v4']
-        self.assertEqual(len(uploads), 2)
-        release, receipt = uploads
+        self.assertEqual(len(uploads), 3)
+        release, receipt, permanent_receipt = uploads
+        self.assertEqual(permanent_receipt['with']['name'], 'plugin-release-${{ github.event.workflow_run.head_sha }}')
         self.assertEqual(release['id'], 'publish')
         self.assertNotIn('if', release)
         self.assertEqual(release['with'], {
