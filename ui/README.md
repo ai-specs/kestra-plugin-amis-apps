@@ -1,7 +1,8 @@
-# AMIS 固定运行时：AMIS-UI-20261125
+# AMIS 固定运行时
 
 本目录独立构建 AMIS 6.13.0 运行时。保留 P0 页面、文本表单、提交和结果等待，
-包含 P1 复杂控件、暂停提示与执行恢复的独立验收入口；P3 编辑器不在当前范围。测试 transport 不证明生产身份、
+包含复杂控件、暂停提示、执行恢复和 P2 多页面的独立验收入口。
+P3 编辑器在同仓 `editor/` 独立构建，不属于本目录。测试 transport 不证明生产身份、
 RBAC、CSRF 服务端校验、Flow execution、队列或存储已经通过。不得把本地 UI 门当作 P0 整阶段交付。
 
 ## 正式输入与独立构建
@@ -95,8 +96,8 @@ resultReady=false 不产生成功结果；
 
 使用正式 SDK 的 13 个 locale、alias 和 en fallback，以及 light/dark/dark-2 主题值。
 浏览器语言经过 SDK resolveLocale；默认主题跟随 prefers-color-scheme，支持实时系统切换。
-页面提供语言和主题选择；选择仅保留在本页内存，不读写 token/localStorage，也不启动宿主 SPA。
-公开 SDK 没有独立文档读取宿主私有偏好存储的接口，因此不宣称跨宿主页面同步或刷新后保留手动选择。
+页面通过正式 SDK 的 `contract.preferences` 提供语言和主题选择，按其公开 descriptor
+读写 localStorage 并监听偏好变化；刷新后恢复选择，不启动宿主 SPA，不读写 token 或 CSRF。
 中文/英文提供独立运行时文案和 AMIS locale。按 SDK messageFormat 提供每 locale 包装的 JSON，
 运行正式 jar 提取的 check-translations.mjs，核对 13 个 locale 的完整键、非空和插值参数。
 其他 SDK locale 明确回退英文，不冒称已翻译或已运行各语言业务浏览器矩阵。
@@ -105,14 +106,14 @@ dark-2 在 P0 映射 AMIS 官方 dark 皮肤，不宣称它与宿主 dark-2 视�
 不读取私有 bundle、不猜测存储键、不消费 candidate。正式偏好回归已通过；这只证明当前
 正式 descriptor 下的 UI 刷新、locale/theme 和本地事件语义，不替代根仓生产组合验收。
 
-### 偏好适配准备：目标草案，不是已发布兼容性
+### 正式偏好适配
 
 `src/preferences.mjs` 提供纯 `resolvePreferences`、descriptor 验证和可注入存储/事件/media 的
-生命周期适配器。目标形状只在 `tests/fixtures/preferences-target-draft.json` 定义，明确标为
-TARGET DRAFT。字段布局是本次准备设计，不代表未来正式 SDK 必须采用相同字段布局。
-单测不读取 candidate jar，也不把草案写入 `.host-sdk/contract.json`。
+生命周期适配器。生产入口通过 `createPublishedPreferenceAdapter(extractedContract, environment)`
+读取正式提取的 `contract.preferences`；缺失或不支持的形状必须抛错。
+`tests/fixtures/preferences-target-draft.json` 保留早期目标草案测试输入，不能替代正式 descriptor。
 
-目标语义由本次用户指令明确：localStorage 的 theme/lang；theme 缺失或非法时默认
+持续语义为 localStorage 的 theme/lang；theme 缺失或非法时默认
 syncWithSystem，显式 light/dark/dark-2 不受系统事件改写；系统模式按 media 解析明暗。
 lang 缺失/空为 en，支持值与别名使用已提取正式 SDK 的 locales 解析函数。
 写端立即通知自己的视图，不等待本 document 不会收到的 storage 事件；其他 document 的
@@ -120,15 +121,12 @@ storage 事件只接受对应 storageArea 和 theme/lang/clear，再读存储而
 系统事件、显式 refresh 和新适配器启动均重新解析；AbortSignal/dispose 清理事件监听。
 存储失败不冒称写入成功，事件异常交给显式 onError，未持久化 token 或 CSRF。
 
-生产入口尚未导入该准备模块。未来唯一生产入口是
-`createPublishedPreferenceAdapter(extractedContract, environment)`，只读取提取产物的
-`contract.preferences`；缺失或不支持的形状必须抛错，不允许传草案当正式契约。
-正式 digest 更新后必须重新核对实际 descriptor、接入页面、重跑完整 Chromium、刷新和跨页面
-偏好门。这些适配单测证明目标语义；当前正式浏览器门已使用实际提取 descriptor。
+`src/main.jsx` 已接入该正式适配器。正式宿主输入更新后必须重新核对实际 descriptor，
+运行完整 Chromium、刷新和跨页面偏好门。适配单测证明本模块语义，
+正式浏览器门使用实际提取 descriptor，不以草案测试代替兼容验证。
 
 运行准备单测：`node --test tests/preferences-target.test.mjs`。
-旧偏好红例和输入源码 hash 保存在 `reports/preferences-preparation-before/` 及
-`reports/old-formal-sdk-browser-before-vite-fix/`；当前正式偏好回归报告为通过。
+旧偏好红例目录只记录早期故障，不是当前报告入口；当前报告使用下节固定路径。
 AMIS 文本控件的可见 label 没有绑定原生 input 的可访问名称；测试核对真实 DOM 的唯一 textbox
 及可见 label，不伪造 getByRole 的名称。本次验证键盘焦点，不宣称完整无障碍认证。
 
