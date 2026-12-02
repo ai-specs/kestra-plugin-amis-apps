@@ -38,6 +38,32 @@ def json_bytes(value):
     return (json.dumps(value, indent=2, ensure_ascii=False) + '\n').encode()
 
 
+def release_notes(commit, source_run, jar_hash, host):
+    return f'''本发布由成功的独立 CI 产物生成，未重新编译 jar。
+
+| 文件 | 用途 |
+| --- | --- |
+| `{JAR_NAME}` | 运行文件：挂载到正式 overlay 容器，不解压运行。 |
+| `plugin-bundle.zip` | 同一 jar、完整报告、公开示例、源码快照及宿主 provenance 的长期审计包；不是另一个运行镜像。 |
+| `plugin-release.json` | 机器可读来源清单：源码提交、成功源 CI、发布身份、宿主输入及 jar/ZIP 摘要。 |
+| `SHA256SUMS` | 上述三个文件的 SHA-256 校验清单。 |
+
+部署方使用 jar，根仓预备器负责完整来源、摘要和报告核验。
+下载全部四文件到新目录后，macOS 执行 `shasum -a 256 -c SHA256SUMS`，
+Linux 执行 `sha256sum -c SHA256SUMS`；摘要不符不得部署。
+替换 jar 后必须重启容器中的 JVM 才能装载；配置变化按根仓 README 更新 Compose。
+
+源码提交：`{commit}`
+成功源 CI：https://github.com/{REPOSITORY}/actions/runs/{source_run}
+jar SHA-256：`{jar_hash}`
+编译宿主：`{host['image']}`
+
+Release 资产没有 Actions artifact 的90天自动到期限制，但仍应保留部署备份。
+不可变状态以仓库实际发布设置为准；固定提交 tag 不能单独代替资产摘要校验。
+完整部署流程见 https://github.com/ai-specs/kestra-monorepo/blob/main/docs/plugin-artifact-delivery.md 。
+'''
+
+
 class GitHub:
     def head(self):
         result = subprocess.run(['git', 'rev-parse', 'HEAD'], cwd=ROOT, capture_output=True, text=True)
@@ -359,6 +385,7 @@ def publish(event, environment, destination, client=None):
     if release is None:
         release = client.api(prefix + '/releases', 'POST',
                              {'tag_name': tag, 'target_commitish': commit, 'name': tag,
+                              'body': release_notes(commit, snapshot['runId'], jar_hash, host),
                               'draft': True, 'prerelease': False, 'make_latest': 'false'})
     require(release.get('tag_name') == tag and release.get('prerelease') is False
             and type(release.get('draft')) is bool, 'Conflicting Release state')

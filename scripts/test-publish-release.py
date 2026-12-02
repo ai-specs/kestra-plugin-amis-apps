@@ -100,6 +100,8 @@ class GitHubTransport:
             return copy.deepcopy(self.annotated)
         if path == prefix + '/releases' and method == 'POST':
             assert self.release is None and data['draft'] is True and data['make_latest'] == 'false'
+            for text in [publisher.JAR_NAME, 'plugin-bundle.zip', 'plugin-release.json', 'SHA256SUMS', 'sha256sum -c', 'shasum -a 256 -c', COMMIT, '重启', 'JVM']:
+                assert text in data['body']
             self.release = {'id': 900, 'tag_name': data['tag_name'], 'draft': True,
                             'prerelease': False, 'immutable': False}
             return copy.deepcopy(self.release)

@@ -1,5 +1,8 @@
 # kestra-plugin-amis-apps
 
+每个正式 Release 的发布文字说明 jar、完整报告 ZIP、来源 manifest 和 `SHA256SUMS` 的用途，
+提供摘要检查命令、编译宿主和成功源 CI 链接，并提醒替换 jar 后重启 JVM。
+
 P3 编辑器的独立前端位于 `editor/`。所选版本必须核对成功 CI、正式产物及 provenance；
 完整阶段交付还要求部署仓的模式 A/B 组合验收。以下说明公开构建与使用契约。
 依赖、构建产物及 manifest 与 `ui/` 运行时分离。执行 `npm --prefix editor ci --include=dev --ignore-scripts`
