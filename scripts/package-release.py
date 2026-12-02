@@ -150,7 +150,6 @@ def stage(destination):
                   'host': json.loads((payload / 'host-provenance.json').read_text()), 'files': files,
                   'scope': 'Independent artifact and reports; root production composition remains a separate gate'}
     (payload / 'release-provenance.json').write_text(json.dumps(provenance, indent=2) + '\n')
-    (destination / 'Dockerfile').write_text('FROM scratch\nCOPY release /release\n')
     print(json.dumps({'commit': commit, 'jarSha256': provenance['jarSha256'], 'files': len(files)}))
 
 

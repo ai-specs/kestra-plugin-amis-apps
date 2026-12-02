@@ -176,12 +176,29 @@ schema 可以读取当前或父级文件，不另加文件级授权；编辑管�
 
 push CI 上传 GitHub Actions artifact。独立发布 workflow 只在该源 CI 已经 completed/success
 后下载其原始 artifact 到全新 `.work/source-ci-artifact`，核对 tracked 示例与矩阵字节且不覆盖源码，
-仅恢复打包所需生成报告和产物，不重新编译，再发布仅包含 jar、报告和 source snapshot 的
-`ghcr.io/ai-specs/kestra-plugin-amis-apps-artifact:<commit>` 包。它不是可以启动的应用服务镜像。
-部署消费必须固定实际 digest，核对 `release/release-provenance.json` 中 commit、jar SHA-256、
-host 输入、已完成的 `sourceCi` 及报告，不能只信任可重用 tag。使用 `docker create` 时指定一个占位 command，
-只 `docker cp` 读取 `/release` 并删除 created 状态容器；不得启动此产物包。
-该私有包的跨仓 Actions Read 必须单独授予部署仓，不能用个人 token 绕过权限配置。
+仅恢复打包所需生成报告和产物，不重新编译，再上传正式 GitHub Actions artifact
+`kestra-amis-apps`。上传内容为 `.work/release-image/release/`，包含 jar、完整报告、
+source snapshot 和 provenance，包含隐藏文件；保留期为 90 天。下载后直接得到 payload 根目录，
+其中包含 `kestra-amis-apps.jar`、`release-provenance.json` 和 `source.tar`，没有外层 `release/`。
+
+独立回执 artifact `amis-publication-<source commit>` 同样保留 90 天，包含
+`publication-receipt.json` 和 provenance。回执以 `artifact` 对象记录正式产物的
+`id`（整数）、`name`（`kestra-amis-apps`）、`digest`（`sha256:<64 位小写十六进制>`）、
+`runId`（发布 workflow run 的整数 ID），并保留 `sourceCommit`、`sourceCi`、
+`jarSha256` 和 `publisherRunId`。artifact digest 是上传归档的摘要，不是 jar 摘要。
+部署消费必须选择成功的独立发布 run，核对回执中的 artifact ID、run ID 和归档 digest，
+再核对 payload 中 provenance 的 commit、jar SHA-256、host 输入、已完成的 `sourceCi`
+及全部报告文件 hash，不能只按 artifact 名称选择产物。例如在全新目录下载：
+
+```bash
+gh run download "$PUBLISH_RUN_ID" --repo ai-specs/kestra-plugin-amis-apps --name kestra-amis-apps --dir "$RELEASE_DIRECTORY"
+gh run download "$PUBLISH_RUN_ID" --repo ai-specs/kestra-plugin-amis-apps --name "amis-publication-$SOURCE_COMMIT" --dir "$RECEIPT_DIRECTORY"
+```
+
+调用方必须事先核对并设置发布 run ID、source commit 和两个不存在的目标目录。
+私有仓跨仓下载必须具有本插件仓的 Actions 读取权限；部署仓自身的 `actions: read`
+不自动授予跨仓访问。产物过期后不能继续从该 artifact 下载，消费方必须在保留期内取得
+并保存已核对的正式输入。正式插件 jar 分发不再依赖 GHCR。
 
 ## 独立构建与测试
 
@@ -189,8 +206,8 @@ host 输入、已完成的 `sourceCi` 及报告，不能只信任可重用 tag�
 `curl`、`unzip`、`shasum`，以及访问 Maven Central、Gradle 发布站点和私有 GHCR 的权限。
 使用现有 `docker login ghcr.io` 配置；不得把凭据写入脚本、参数日志或 Git。
 跨私有仓读取包需要实际包访问授权，仅声明 `packages: read` 不保证可读。
-检查 workflow 使用 `github.token` 和 `packages: read` 读取宿主；独立发布 workflow 以
-`packages: write` 发布本仓自己的只含产物和报告的包。
+检查源 CI workflow 使用 `github.token` 和 `packages: read` 读取宿主；独立发布 workflow
+仅使用 `contents: read` 和 `actions: read`，不构建镜像，也不登录或推送 GHCR。
 宿主 GHCR package
 的 Manage Actions access，授予本仓 Read；无需新增 PAT 或 repository secret。
 包访问必须以本仓 workflow 的实际下载日志核对；下载成功不能替代后续构建与测试通过。
@@ -360,7 +377,7 @@ PostgreSQL 容器并行；创建独占 Compose 项目的单 PG 和单宿主，�
 精确 ID、正式输入、实际 jar 及逐项证据 hash，打包 `release/examples/p1/`、
 `release/contracts/p1-cases.json`、`release/ui-reports/p1-transport.json` 与
 `release/ui-reports/p1-production.json`，并由 provenance.files 绑定。
-根仓从正式 OCI 取得示例后另行执行模式 A/B 组合；不读取相邻示例或触发插件构建。
+根仓从正式 GitHub Actions artifact 取得示例后另行执行模式 A/B 组合；不读取相邻示例或触发插件构建。
 
 P1 示例兼容既有 RBAC 安全输出解析：复杂 JSON 渲染放在公开
 `io.kestra.plugin.core.debug.Return` 任务 `responseValue` 的 `format`，Flow 的

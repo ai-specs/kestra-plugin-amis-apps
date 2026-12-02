@@ -173,7 +173,8 @@ class ReleasePackagingTest(unittest.TestCase):
         self.assertIn('source.tar', provenance['files'])
         for name, digest in provenance['files'].items():
             self.assertEqual(digest, release.sha256(destination / 'release' / name))
-        self.assertEqual((destination / 'Dockerfile').read_text(), 'FROM scratch\nCOPY release /release\n')
+        self.assertFalse((destination / 'Dockerfile').exists())
+        self.assertEqual({path.name for path in destination.iterdir()}, {'release'})
 
     def test_dirty_source_or_wrong_ci_head_rejected(self):
         (self.root / 'README.md').write_text('uncommitted change\n')
