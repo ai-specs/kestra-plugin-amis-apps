@@ -85,15 +85,15 @@ export function mergeVisual(original,edited) {
   }
   return merge(edited);
 }
-export function prepareVisual(node) {
-  if(Array.isArray(node))return node.map(prepareVisual);
+export function prepareVisual(node,schema=true) {
+  if(Array.isArray(node))return node.map(value=>prepareVisual(value,schema));
   if(!node||typeof node!=='object')return node;
-  const result=Object.fromEntries(Object.entries(node).map(([key,value])=>[key,prepareVisual(value)]));
-  if(result.type==='page'&&result.body&&typeof result.body==='object'&&!Array.isArray(result.body))result.body=[result.body];
-  if(result.type==='page'){
+  const result=Object.fromEntries(Object.entries(node).map(([key,value])=>[key,prepareVisual(value,schema&&key!=='data')]));
+  if(schema&&result.type==='page'&&result.body&&typeof result.body==='object'&&!Array.isArray(result.body))result.body=[result.body];
+  if(schema&&result.type==='page'){
     if(result.asideResizor===undefined)result.asideResizor=false;
     if(result.pullRefresh===undefined)result.pullRefresh={disabled:true};
   }
-  if(typeof result.type==='string'&&!result.id)result.id='u:'+crypto.randomUUID().replaceAll('-','').slice(0,12);
+  if(schema&&typeof result.type==='string'&&!result.id)result.id='u:'+crypto.randomUUID().replaceAll('-','').slice(0,12);
   return result;
 }

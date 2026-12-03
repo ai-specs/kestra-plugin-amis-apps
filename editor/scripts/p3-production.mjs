@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import {openNativeCode,readNativeCode,fillNativeCode} from '../tests/native-code.mjs';
+import {assertNativeSchemaPreserved} from '../tests/native-schema.mjs';
 import {readFile,writeFile,mkdir} from 'node:fs/promises';
 import {resolve} from 'node:path';
 import {execFileSync} from 'node:child_process';
@@ -29,7 +31,9 @@ process.on('SIGTERM',()=>{
 const namespace='company.p3.team',flowId='editor-app',filePath='/pages/home.json';
 const editorPath=`/${namespace}/${flowId}/editor`;
 const fileUrl=(ns=namespace,path=filePath)=>`${options.baseUrl}/${namespace}/${flowId}/editor-api/file?${new URLSearchParams({namespace:ns,path})}`;
-const original={...JSON.parse(await readFile(resolve(root,'examples/p3/home.json'))),title:'P3 production initial'};
+const relatedFileUrl=(targetNamespace='company.p3',path=filePath)=>`${options.baseUrl}/${namespace}/${flowId}/editor-api/related-file?${new URLSearchParams({sourcePath:filePath,namespace:targetNamespace,path})}`;
+const original={...JSON.parse(await readFile(resolve(root,'examples/p3/home.json'))),title:'P3 production initial',
+  definitions:{editorParent:{$ref:'nsfile://'+filePath}}};
 const compose=args=>execFileSync('docker',['compose','-p',options.project,'-f',options.composePath,...args],{encoding:'utf8',maxBuffer:32*1024*1024});
 const rows=sql=>JSON.parse(compose(['exec','-T','postgres','psql','-U','amis_p1','-d','amis_p1','-At','-c',sql]).trim());
 async function ready(){
@@ -107,7 +111,7 @@ async function raceEditors(evidence,secondOrigin){
         await other.page.locator('button[type="submit"]').click();await other.page.waitForURL(url=>url.pathname===editorPath,{timeout:45000});
         await other.page.goto(secondOrigin+editorPath);
       }
-      await expect(other.page.getByRole('heading',{name:'AMIS Editor',exact:true})).toBeVisible();
+      await expect(other.page).toHaveTitle('AMIS Editor');
     }
     const receipts=[];
     for(const target of [page,other.page]){
@@ -121,14 +125,19 @@ async function raceEditors(evidence,secondOrigin){
     for(const target of [page,other.page]){
       await target.getByRole('button',{name:'Reload',exact:true}).click();
       await expect(target.locator('input[name="title"]')).toBeVisible();
-      await target.getByRole('button',{name:'JSON',exact:true}).click();
-      await expect(target.getByRole('textbox',{name:'JSON schema'})).toBeVisible();
+      await openNativeCode(target);
       const content=await target.request.get((target===page?options.baseUrl:(secondOrigin||options.baseUrl))+new URL(fileUrl()).pathname+new URL(fileUrl()).search);
       assert.equal(content.status(),200);opened.push(await content.json());
     }
     assert.equal(opened[0].etag,opened[1].etag);
-    const submitted=opened.map((file,index)=>JSON.stringify({...JSON.parse(file.text),title:'P3 concurrent winner '+index}));
-    for(const [index,target] of [page,other.page].entries())await target.getByRole('textbox',{name:'JSON schema'}).fill(submitted[index]);
+    const phase=secondOrigin?'two-jvms':'two-sessions';
+    const submitted=opened.map((file,index)=>{const title='P3 '+phase+' winner '+index;assert.notEqual(JSON.parse(file.text).title,title);return JSON.stringify({...JSON.parse(file.text),title});});
+    for(const [index,target] of [page,other.page].entries())await fillNativeCode(target,submitted[index]);
+    for(const [index,target] of [page,other.page].entries()){
+      await expect(target.getByRole('button',{name:'Reload',exact:true})).toBeEnabled();
+      submitted[index]=await readNativeCode(target);
+      assert.equal(JSON.parse(submitted[index]).title,'P3 '+phase+' winner '+index);
+    }
     for(const target of [page,other.page])await expect(target.getByRole('button',{name:'Save',exact:true})).toBeEnabled();
     const responses=await Promise.all([page,other.page].map(async target=>{
       const [response]=await Promise.all([
@@ -142,6 +151,7 @@ async function raceEditors(evidence,secondOrigin){
       const value={index,method:'PUT',url:response.url(),status:response.status(),headers:Object.fromEntries(Object.entries(headers)
         .filter(([key])=>['content-type','content-length','transfer-encoding','connection'].includes(key))),
         ifMatch:response.request().headers()['if-match'],requestBody:response.request().postData()};
+      value.beforeClickCode=submitted[index];assertNativeSchemaPreserved(value.requestBody,submitted[index]);
       values.push(value);evidence.responses=values;
       console.log('P3 concurrent response index='+index+' status='+value.status+' length='+headers['content-length']);
       try{value.body=await jsonResponse(response);value.bodySource='playwright-response';}
@@ -160,8 +170,8 @@ async function raceEditors(evidence,secondOrigin){
     assert.equal(values[0].ifMatch,values[1].ifMatch);
     const winner=values.find(item=>item.status===200),loser=values.find(item=>item.status===412);
     const bytes=await nativeBytes();assert.equal(bytes.toString(),winner.requestBody);assert.equal(sha256(bytes),winner.body.sha256);
-    assert.equal(await [page,other.page][loser.index].getByRole('textbox',{name:'JSON schema'}).inputValue(),loser.requestBody);
-    evidence.loserDraft=await [page,other.page][loser.index].getByRole('textbox',{name:'JSON schema'}).inputValue();
+    assert.equal(await readNativeCode([page,other.page][loser.index]),loser.requestBody);
+    evidence.loserDraft=await readNativeCode([page,other.page][loser.index]);
     evidence.responses=values;evidence.winnerIndex=winner.index;evidence.savedBytes={text:bytes.toString(),sha256:sha256(bytes)};
     evidence.identities=[identity,other.identity];evidence.sameOpenedVersion=opened[0].etag;
   }finally{await other.context.close();}
@@ -271,7 +281,7 @@ try{
   }
   await run('P3-P01-login-direct-refresh',async evidence=>{
     await signIn();evidence.identity=identity;
-    await expect(page.getByRole('heading',{name:'AMIS Editor',exact:true})).toBeVisible();
+    await expect(page).toHaveTitle('AMIS Editor');
     await page.reload();await expect(page.getByRole('button',{name:'Reload',exact:true})).toBeVisible();
     assert.equal(new URL(page.url()).pathname,editorPath);
     evidence.finalPath=editorPath;evidence.refreshed=true;
@@ -311,21 +321,21 @@ try{
     evidence.renderedTitle='P3 production UI saved';evidence.identity=identity;
     await page.goto(options.baseUrl+editorPath);
     await page.getByRole('button',{name:'Files',exact:true}).click();
+    await expect(page.getByRole('button',{name:'New file',exact:true})).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'New folder',exact:true})).toHaveCount(0);
     const created=[];
     for(const [kind,target] of [['file','/created-page.json'],['directory','/created-folder']]){
-      await page.getByRole('button',{name:kind==='file'?'New file':'New folder',exact:true}).click();
-      await page.getByRole('textbox',{name:'New path',exact:true}).fill(target);
-      const pending=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname.endsWith('/editor-api/'+kind));
-      await page.getByRole('button',{name:'Create',exact:true}).click();
-      const response=await pending;assert.equal(response.status(),201);
+      const response=await page.request.post(`${options.baseUrl}/${namespace}/${flowId}/editor-api/${kind}?`+new URLSearchParams({namespace,path:target}),{headers:{'Content-Type':'application/json','X-CSRF-TOKEN':await csrf()},data:JSON.stringify({type:'page',body:[]})});
+      assert.equal(response.status(),201);
+      await page.reload();await page.getByRole('button',{name:'Files',exact:true}).click();
       await expect(page.getByRole('treeitem',{name:(kind==='directory'?'▸ ':'')+target,exact:true})).toBeVisible();
       if(kind==='file'){
         const read=await page.request.get(fileUrl(namespace,target));assert.equal(read.status(),200);
         const actual=await read.json();assert.equal(JSON.parse(actual.text).type,'page');
         const native=await page.request.get(options.baseUrl+`/api/v1/main/namespaces/${namespace}/files?`+new URLSearchParams({path:target}));
         assert.equal(native.status(),200);assert.equal(sha256(await native.body()),actual.sha256);
-        created.push({kind,path:target,status:201,readbackSha256:actual.sha256});
-      }else created.push({kind,path:target,status:201,treeVisible:true});
+        created.push({kind,path:target,status:201,readbackSha256:actual.sha256,transport:'authenticated-http-api'});
+      }else created.push({kind,path:target,status:201,treeVisible:true,transport:'authenticated-http-api'});
       const duplicate=await page.request.post(`${options.baseUrl}/${namespace}/${flowId}/editor-api/${kind}?`+new URLSearchParams({namespace,path:target}),{headers:{'Content-Type':'application/json','X-CSRF-TOKEN':await csrf()},data:JSON.stringify({type:'page',body:[]})});
       assert.equal(duplicate.status(),409);created.at(-1).duplicateStatus=409;
     }
@@ -348,8 +358,23 @@ try{
   });
   await run('P3-P06-parent-write-denial',async evidence=>{
     await page.goto(options.baseUrl+editorPath);
-    const opened=await page.request.get(fileUrl('company.p3'));assert.equal(opened.status(),200);const parent=await opened.json();
+    const savedSource=await nativeBytes();assert.equal(JSON.parse(savedSource).definitions.editorParent.$ref,'nsfile://'+filePath);
+    const direct=await page.request.get(fileUrl('company.p3'));assert.equal(direct.status(),403);
+    const parentTree=await page.request.get(options.baseUrl+`/${namespace}/${flowId}/editor-api/tree?`+new URLSearchParams({namespace:'company.p3',path:'/'}));assert.equal(parentTree.status(),403);
+    const relatedUrl=relatedFileUrl();
+    const unreferencedUrl=new URL(relatedUrl);unreferencedUrl.searchParams.set('path','/unreferenced.json');
+    const unreferenced=await page.request.get(unreferencedUrl.href);
+    assert.equal(unreferenced.status(),403);
+    if(await page.getByRole('button',{name:'Files',exact:true}).getAttribute('aria-expanded')==='false')await page.getByRole('button',{name:'Files',exact:true}).click();
+    const related=page.getByRole('tree',{name:'Related resources',exact:true}).getByRole('treeitem',{name:'company.p3'+filePath,exact:true});
+    const pending=page.waitForResponse(response=>response.request().method()==='GET'&&response.url()===relatedUrl);
+    await related.click();const opened=await pending;assert.equal(opened.status(),200);const parent=await opened.json();
     assert.equal(parent.readonly,true);assert.equal(parent.canWrite,false);
+    const sourceBefore=await readNativeCode(page);
+    await page.locator('.ae-CodePanel textarea.inputarea').focus();await page.keyboard.type('not allowed');
+    const sourceAfter=await readNativeCode(page);assert.equal(sourceAfter,sourceBefore);await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
+    evidence.parentBoundary={directRead:403,parentTree:403,unreferenced:403,relatedRead:200,sourcePath:filePath,targetNamespace:'company.p3',targetPath:filePath,
+      sourceDocument:{text:savedSource.toString(),sha256:sha256(savedSource)},readonlyCodeBefore:sourceBefore,readonlyCodeAfter:sourceAfter,readonlyCodeUnchanged:true};
     const token=await csrf();
     Object.assign(evidence,await deniedEffects(async()=>{
       const response=await page.request.put(fileUrl('company.p3'),{headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token,'If-Match':parent.etag},data:JSON.stringify({...original,title:'must-not-overwrite-parent'})});
@@ -357,6 +382,11 @@ try{
       return [{method:'PUT',targetNamespace:'company.p3',path:filePath,status:response.status(),body}];
     }));evidence.identity=identity;evidence.openedParent=parent;
     evidence.creationParentDenied=await deniedCreation('company.p3',token);
+    evidence.relatedWriteDenied=await deniedEffects(async()=>{
+      const response=await page.request.put(relatedUrl,{headers:{'X-CSRF-TOKEN':token,'Content-Type':'application/json'},data:'{}'});
+      assert.ok([403,404,405].includes(response.status()));return [{method:'PUT',path:new URL(relatedUrl).pathname,status:response.status()}];
+    });
+    evidence.relatedWriteStatus=evidence.relatedWriteDenied.responses[0].status;
   });
   await run('P3-P07-target-substitution-denial',async evidence=>{
     const token=await csrf();
@@ -430,13 +460,13 @@ try{
       evidence.readIds=['/pages/home.json'];evidence.listScope='complete-namespace-all-ids';
       evidence.audit=audit().slice(before);assert.ok(evidence.audit.some(item=>item.operation.startsWith('NAMESPACE_FILE:READ')));
       assert.ok(evidence.audit.some(item=>item.operation.startsWith('NAMESPACE_FILE:LIST')));
-      evidence.rootTree=await page.getByRole('tree').innerText();
+      evidence.rootTree=await page.getByRole('tree',{name:'Files',exact:true}).innerText();
       evidence.rootResponse=await jsonResponse(await page.request.get(options.baseUrl+`/${namespace}/${flowId}/editor-api/tree?`+new URLSearchParams({namespace,path:'/'})));
       evidence.metadata=rows("SELECT COALESCE(json_agg(row_to_json(t)),'[]'::json) FROM namespace_file_metadata t WHERE value->>'namespace'='company.p3.team'");
-      await page.getByRole('treeitem',{name:/pages/}).click();
-      await expect(page.getByRole('treeitem',{name:filePath,exact:true})).toBeVisible();
-      evidence.expandedTree=await page.getByRole('tree').innerText();
-      await page.getByRole('treeitem',{name:filePath,exact:true}).click();
+      await page.getByRole('tree',{name:'Files',exact:true}).getByRole('treeitem',{name:'▸ '+filePath.slice(0,filePath.lastIndexOf('/')),exact:true}).click();
+      await expect(page.getByRole('tree',{name:'Files',exact:true}).getByRole('treeitem',{name:filePath,exact:true})).toBeVisible();
+      evidence.expandedTree=await page.getByRole('tree',{name:'Files',exact:true}).innerText();
+      await page.getByRole('tree',{name:'Files',exact:true}).getByRole('treeitem',{name:filePath,exact:true}).click();
       await expect(page.locator('input[name="title"]')).toBeVisible();evidence.treeNavigation={expanded:'/pages',opened:filePath};
       const openedFile=await jsonResponse(await page.request.get(fileUrl()));
       evidence.actualOpen={path:filePath,title:await page.locator('input[name="title"]').inputValue(),canWrite:openedFile.canWrite};
@@ -458,6 +488,10 @@ try{
         const denied=await page.request.put(fileUrl(),{headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token,'If-Match':opened.etag},data:JSON.stringify({...original,title:'reader-must-not-save'})});
         const body=await jsonResponse(denied);assert.equal(denied.status(),403);return [{method:'PUT',path:filePath,status:403,body}];
       }));evidence.creationPermissionDenied=await deniedCreation(namespace,token);
+      evidence.relatedPermissionDenied=await deniedEffects(async()=>{
+        const response=await page.request.get(relatedFileUrl());assert.equal(response.status(),403);
+        return [{method:'GET',path:new URL(relatedFileUrl()).pathname,status:403}];
+      });
       evidence.audit=audit().slice(before);assert.ok(!evidence.audit.some(item=>item.kind==='namespace'&&item.operation.includes('putFile')));policyEvidence(evidence);
     });
     await run('P3-P05-runtime-only-denial',async evidence=>{

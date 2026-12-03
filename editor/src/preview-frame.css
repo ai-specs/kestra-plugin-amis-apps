@@ -1,0 +1,3 @@
+html,body,#preview,.ae-Editor.preview{min-height:100%;background:var(--body-bg);color:var(--text-color)}
+.ae-Editor.preview .ae-Main,.ae-Editor.preview .ae-Preview,.ae-Editor.preview .ae-Preview-body,.ae-Editor.preview .ae-Preview-inner{background:var(--body-bg);color:var(--text-color)}
+.ae-Editor.preview .ae-Preview .ae-Preview-body .ae-Preview-inner>.ae-PageWrapper>*:not(iframe):first-child{background:var(--Page-main-bg);color:var(--text-color)}

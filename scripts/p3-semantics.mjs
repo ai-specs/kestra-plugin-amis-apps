@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
+import {assertNativeSchemaPreserved} from '../editor/tests/native-schema.mjs';
 const known=JSON.parse(readFileSync(new URL('../contracts/p3-cases.json',import.meta.url))).production;
 const hash=value=>createHash('sha256').update(value).digest('hex');
 export function checkProductionCase(value){
@@ -45,6 +46,27 @@ export function checkProductionCase(value){
     assert.equal(hash(value.savedBytes.text),value.savedBytes.sha256);assert.equal(response.body.sha256,value.savedBytes.sha256);
     assert.equal(JSON.parse(value.savedBytes.text).title,value.renderedTitle);
   }
+  if(id==='P3-P06-parent-write-denial'){
+    assert.deepEqual(Object.fromEntries(['directRead','parentTree','unreferenced','relatedRead','readonlyCodeUnchanged'].map(key=>[key,value.parentBoundary?.[key]])),
+      {directRead:403,parentTree:403,unreferenced:403,relatedRead:200,readonlyCodeUnchanged:true});
+    assert(value.parentBoundary.sourcePath&&value.parentBoundary.targetPath);
+    assert.equal(hash(value.parentBoundary.sourceDocument.text),value.parentBoundary.sourceDocument.sha256);
+    assert.equal(JSON.parse(value.parentBoundary.sourceDocument.text).definitions.editorParent.$ref,'nsfile://'+value.parentBoundary.targetPath);
+    assert.equal(value.parentBoundary.readonlyCodeBefore,value.parentBoundary.readonlyCodeAfter);
+    assert.ok([403,404,405].includes(value.relatedWriteStatus));
+    const denied=value.relatedWriteDenied;assert.ok(denied);
+    assert.deepEqual(denied.responses.map(row=>[row.method,row.status]),[['PUT',value.relatedWriteStatus]]);
+    assert.ok(denied.sideEffects.windowMs>=5000);assert.deepEqual(denied.sideEffects.before,denied.sideEffects.after);
+    assert.ok(denied.sideEffects.observations.length>=2);
+    for(const row of denied.sideEffects.observations)assert.deepEqual(row.sources,denied.sideEffects.before);
+  }
+  if(id==='P3-P04-readonly-denial'){
+    const denied=value.relatedPermissionDenied;assert.ok(denied);
+    assert.deepEqual(denied.responses.map(row=>[row.method,row.status]),[['GET',403]]);
+    assert.ok(denied.sideEffects.windowMs>=5000);assert.deepEqual(denied.sideEffects.before,denied.sideEffects.after);
+    assert.ok(denied.sideEffects.observations.length>=2);
+    for(const row of denied.sideEffects.observations)assert.deepEqual(row.sources,denied.sideEffects.before);
+  }
   if(/P0[4678]-|P13-/.test(id)){
     const expected={
       'P3-P04-readonly-denial':[403],'P3-P06-parent-write-denial':[403],
@@ -69,7 +91,7 @@ export function checkProductionCase(value){
     assert.equal(value.savedBytes.text,winner.requestBody);assert.equal(hash(value.savedBytes.text),winner.body.sha256);
     const loser=value.responses.find(item=>item.status===412);
     assert.equal(value.loserDraft,loser.requestBody);
-    for(const response of value.responses){assert.ok(response.body&&typeof response.body==='object');assert.equal(hash(JSON.stringify(response.body)),response.bodySha256);}
+    for(const response of value.responses){assertNativeSchemaPreserved(response.requestBody,response.beforeClickCode);assert.ok(response.body&&typeof response.body==='object');assert.equal(hash(JSON.stringify(response.body)),response.bodySha256);}
     if(id.includes('P10'))assert.equal(new Set(value.jvmContainerIds).size,2);
   }
   if(id==='P3-P11-external-change-before-save'){

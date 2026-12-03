@@ -9,6 +9,19 @@ import tarfile
 import zipfile
 
 ROOT = Path(__file__).resolve().parent.parent
+NATIVE_EDITOR_CASES = [
+    'native component panel canvas and property panel are usable',
+    'native component insertion and field properties persist after reload',
+    'native undo redo survive the isolated preview round trip',
+    'a new draft clears the previous saved message',
+    'switching files resets history without undoing into another file',
+    'unchanged files switch and reload without discard confirmation',
+]
+
+
+def verify_native_editor_cases(experience):
+    assert (experience['passed'], experience['failed'], experience['skipped'], experience['notRun']) == (len(NATIVE_EDITOR_CASES), 0, 0, 0), 'Native editor experience did not pass'
+    assert [case['name'] for case in experience['cases']] == NATIVE_EDITOR_CASES, 'Native editor case identity or order differs'
 
 
 def sha256(path):
@@ -80,11 +93,10 @@ def verify_p3_inputs(artifact, jar_hash):
     verify_editor_snapshot(artifact, transport_stage / 'snapshot/dist')
     experience_root = ROOT / '.work/editor-experience/stage'
     experience = json.loads((experience_root / 'report.json').read_text())
-    assert (experience['passed'], experience['failed'], experience['skipped'], experience['notRun']) == (5, 0, 0, 0), 'Native editor experience did not pass'
+    verify_native_editor_cases(experience)
     assert experience['inputs']['commit'] == subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(), 'Native editor experience commit differs'
     assert experience['inputs']['source'] == {path.relative_to(ROOT / 'editor/src').as_posix(): sha256(path) for path in (ROOT / 'editor/src').rglob('*') if path.is_file()}, 'Native editor experience source differs'
     assert experience['inputs']['assets'] == {path.relative_to(transport_stage / 'snapshot/dist').as_posix(): sha256(path) for path in (transport_stage / 'snapshot/dist').rglob('*') if path.is_file()}, 'Native editor experience assets differ'
-    assert len(experience['cases']) == 5 and len({case['name'] for case in experience['cases']}) == 5
     for case in experience['cases']:
         assert case['status'] == 'passed' and case['attachments']
         for attachment in case['attachments']:

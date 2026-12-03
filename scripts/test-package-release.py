@@ -14,6 +14,14 @@ spec.loader.exec_module(release)
 
 
 class ReleasePackagingTest(unittest.TestCase):
+    def test_native_editor_exact_six_cases_reject_old_count_missing_and_reordered_cases(self):
+        report = {'passed': 6, 'failed': 0, 'skipped': 0, 'notRun': 0,
+                  'cases': [{'name': name} for name in release.NATIVE_EDITOR_CASES]}
+        release.verify_native_editor_cases(report)
+        for change in [{'passed': 5}, {'notRun': 1}, {'cases': report['cases'][:-1]},
+                       {'cases': list(reversed(report['cases']))}]:
+            with self.assertRaises(AssertionError):
+                release.verify_native_editor_cases({**report, **change})
     def test_p3_transport_source_projection_must_match_commit_and_every_editor_file(self):
         source=self.root/'editor/src'
         source.mkdir(parents=True)

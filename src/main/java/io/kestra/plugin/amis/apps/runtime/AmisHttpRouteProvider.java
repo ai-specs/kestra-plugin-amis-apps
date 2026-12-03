@@ -292,7 +292,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
                 return Optional.of(new Route(parts[1],parts[2],"editor-assets/"+asset,asset,null));
             }
             if (parts.length == 5 && kind.equals("editor-api") &&
-                (parts[4].equals("tree") && method == HttpMethod.GET || parts[4].equals("file") && (method == HttpMethod.GET || method == HttpMethod.PUT || method == HttpMethod.POST) || parts[4].equals("directory") && method == HttpMethod.POST))
+                ((parts[4].equals("tree") || parts[4].equals("related-file")) && method == HttpMethod.GET || parts[4].equals("file") && (method == HttpMethod.GET || method == HttpMethod.PUT || method == HttpMethod.POST) || parts[4].equals("directory") && method == HttpMethod.POST))
                 return Optional.of(new Route(parts[1],parts[2],"editor-api/"+parts[4],parts[4],null));
             if (parts.length < 5) return Optional.empty();
             if (kind.equals("assets") && (method == HttpMethod.GET || method == HttpMethod.HEAD)) {

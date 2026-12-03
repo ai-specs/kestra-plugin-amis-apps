@@ -65,8 +65,6 @@ public final class EditorHandler {
         String ns=snapshot.declarations().namespace(), flow=snapshot.declarations().flowId();
         String prefix="/"+ns+"/"+flow+"/";
         if (kind.equals("editor")) return Mono.fromCallable(() -> {
-            var parents=new ArrayList<String>(); String current=ns;
-            while(true){parents.add(current);int split=current.lastIndexOf('.');if(split<0)break;current=current.substring(0,split);}
             var pages=snapshot.declarations().pages().stream().filter(p->!p.disabled())
                 .map(p->Map.of("pageId",p.pageId(),"path",p.schema().path(),"url",prefix+"pages/"+p.pageId())).toList();
             var previewAsset=assets.asset("assets/preview.js").orElseThrow(()->new IllegalStateException("Preview asset is missing"));
@@ -76,7 +74,7 @@ public final class EditorHandler {
                 throw new HttpStatusException(HttpStatus.BAD_REQUEST,"Invalid editor origin");
             String imageAssets=(request.isSecure()?"https://":"http://")+host+prefix+"editor-assets/";
             return documents.response(request,prefix,mapper.writeValueAsString(Map.of("version",1,"namespace",ns,"flowId",flow,
-                "namespaces",parents,"pages",pages,"apiBase",prefix+"editor-api/")))
+                "pages",pages,"apiBase",prefix+"editor-api/")))
                 .header("Content-Security-Policy", "default-src 'none'; script-src 'self' 'sha256-"+previewHash+"'; style-src 'self' 'unsafe-inline'; img-src data: "+imageAssets+"; font-src 'self' data:; worker-src 'self'; connect-src 'self'; frame-src 'self'; media-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'");
         });
         if (kind.startsWith("editor-assets/")) return Mono.fromCallable(() -> {
@@ -94,6 +92,20 @@ public final class EditorHandler {
                 return new PostgresDocumentLock(source,Duration.ofSeconds(5)).withLock(target,work);
             }
         });
+        if(kind.equals("editor-api/related-file")){
+            var source=new EditorFiles.Target(tenant,ns,ns,single(request,"sourcePath"));
+            var related=new EditorFiles.Target(tenant,ns,targetNs,path);
+            if(!related.readonly())return Mono.error(new HttpStatusException(HttpStatus.FORBIDDEN,"Related resource must be in a parent namespace"));
+            return allowed(principal,Resource.NAMESPACE_FILE,Action.READ,ns,source.path(),false)
+                .flatMap(read->Mono.fromCallable(()->files.open(source)))
+                .flatMap(content->{
+                    if(!RelatedReferences.allows(ns,targetNs,path,content.text().getBytes(java.nio.charset.StandardCharsets.UTF_8)))
+                        return Mono.error(new HttpStatusException(HttpStatus.FORBIDDEN,"File is not a referenced parent resource"));
+                    return allowed(principal,Resource.NAMESPACE_FILE,Action.READ,targetNs,path,false)
+                        .flatMap(read->Mono.fromCallable(()->content(files.open(related),false)));
+                });
+        }
+        if(!ns.equals(targetNs))return Mono.error(new HttpStatusException(HttpStatus.FORBIDDEN,"Editor file management is limited to its URL namespace"));
         if(kind.equals("editor-api/tree")) {
             new EditorFiles.Target(tenant,ns,targetNs,path.equals("/")?"/placeholder.json":path+"/placeholder.json");
             return allowed(principal,Resource.NAMESPACE_FILE,Action.LIST,targetNs,null,true).flatMap(decision ->

@@ -18,9 +18,10 @@ async function inlineCss(sourcePath){
   }
   return css;
 }
-const previewCss=(await Promise.all(['node_modules/amis/lib/themes/cxd.css','node_modules/amis-editor-core/lib/style.css'].map(inlineCss))).join('\n');
+const previewFrameCss=await readFile('src/preview-frame.css','utf8');
+const previewCss=(await Promise.all(['node_modules/amis/lib/themes/cxd.css','node_modules/amis-editor-core/lib/style.css'].map(inlineCss))).join('\n')+'\n'+previewFrameCss;
 await writeFile('dist/assets/preview.css',previewCss);
-const previewDarkCss=(await Promise.all(['node_modules/amis/lib/themes/dark.css','node_modules/amis-editor-core/lib/style.css'].map(inlineCss))).join('\n');
+const previewDarkCss=(await Promise.all(['node_modules/amis/lib/themes/dark.css','node_modules/amis-editor-core/lib/style.css'].map(inlineCss))).join('\n')+'\n'+previewFrameCss;
 await writeFile('dist/assets/preview-dark.css',previewDarkCss);
 async function visit(dir,prefix=''){for(const entry of await readdir(dir,{withFileTypes:true})){const path=prefix+entry.name;if(entry.isDirectory())await visit(dir+'/'+entry.name,path+'/');else if(path!=='runtime-manifest.json'){const bytes=await readFile(dir+'/'+entry.name);const contentType=types[extname(path)];if(!contentType)throw Error('Unknown editor asset '+path);assets[path]={sha256:createHash('sha256').update(bytes).digest('hex'),contentType};}}}
 await visit('dist');

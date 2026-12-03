@@ -8,7 +8,7 @@ const identity={subject:'test',issuer:'http://localhost',audience:'kestra-ui',ex
 const creationDenied=()=>({responses:['file','directory'].map(kind=>({method:'POST',kind,status:403})),sideEffects:{windowMs:5000,before:{hash:'same'},after:{hash:'same'},observations:[{sources:{hash:'same'}},{sources:{hash:'same'}}]}});
 test('concurrency evidence must bind both statuses and actual winner bytes',()=>{
   const text='{"type":"page"}';const value={caseId:'P3-P10-same-version-two-jvms',identity,
-    responses:[{status:200,ifMatch:'version',requestBody:text,body:{sha256:sha(text)}},{status:412,ifMatch:'version',requestBody:'loser',body:{status:412}}],loserDraft:'loser',savedBytes:{text},jvmContainerIds:['one','two']};
+    responses:[{status:200,ifMatch:'version',requestBody:text,beforeClickCode:text,body:{sha256:sha(text)}},{status:412,ifMatch:'version',requestBody:'{"type":"page","title":"loser"}',beforeClickCode:'{"type":"page","title":"loser"}',body:{status:412}}],loserDraft:'{"type":"page","title":"loser"}',savedBytes:{text},jvmContainerIds:['one','two']};
   for(const response of value.responses)response.bodySha256=sha(JSON.stringify(response.body));
   assert.equal(checkProductionCase(value),true);
   for(const change of [copy=>copy.responses[1].status=200,copy=>copy.savedBytes.text='changed',copy=>copy.jvmContainerIds=['one','one'],copy=>copy.responses[1].ifMatch='other',copy=>copy.loserDraft='discarded']){
@@ -38,6 +38,21 @@ test('POST file and directory CSRF denials require independent unchanged storage
   for(const change of [copy=>delete copy.creationMissingCsrf,copy=>copy.creationInvalidCsrf.responses.pop(),copy=>copy.creationMissingCsrf.sideEffects.after.hash='mutated']){
     const copy=structuredClone(value);change(copy);assert.throws(()=>checkProductionCase(copy));
   }
+});
+test('parent file evidence requires saved-reference access and rejects legacy directory browsing',()=>{
+ const value={caseId:'P3-P06-parent-write-denial',identity,responses:[{status:403}],sideEffects:creationDenied().sideEffects,
+  creationParentDenied:creationDenied(),relatedWriteStatus:404,
+  relatedWriteDenied:{responses:[{method:'PUT',status:404}],sideEffects:creationDenied().sideEffects},
+  parentBoundary:{directRead:403,parentTree:403,unreferenced:403,relatedRead:200,readonlyCodeUnchanged:true,
+   sourcePath:'/page.json',targetNamespace:'company',targetPath:'/layout.json',readonlyCodeBefore:'parent',readonlyCodeAfter:'parent',
+   sourceDocument:{text:'{"type":"page","definitions":{"editorParent":{"$ref":"nsfile:///layout.json"}}}',sha256:sha('{"type":"page","definitions":{"editorParent":{"$ref":"nsfile:///layout.json"}}}')}}};
+ assert.equal(checkProductionCase(value),true);
+ for(const change of [copy=>delete copy.parentBoundary,copy=>copy.parentBoundary.directRead=200,
+  copy=>copy.parentBoundary.parentTree=200,copy=>copy.parentBoundary.unreferenced=200,
+  copy=>copy.parentBoundary.readonlyCodeUnchanged=false,copy=>copy.relatedWriteStatus=200,
+  copy=>copy.relatedWriteDenied.sideEffects.after.hash='changed']){
+  const copy=structuredClone(value);change(copy);assert.throws(()=>checkProductionCase(copy));
+ }
 });
 test('unknown case, transient mutation and wrong denial cardinality are rejected',()=>{
   assert.throws(()=>checkProductionCase({caseId:'unknown',identity}));

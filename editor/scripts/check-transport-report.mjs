@@ -9,6 +9,42 @@ export function checkSemantics(id,evidence,matrix){
   assert.equal(evidence.requests.filter(item=>/^https?:/.test(item.url)&&new URL(item.url).origin!=='http://127.0.0.1:4190').length,0,id+' external requests');
   for(const error of evidence.errors){const status=id==='P3-T10-conflict-preserves-draft'?412:id==='P3-T11-save-failure'?503:null;assert.ok(status&&error.kind==='console'&&error.location?.url==='http://127.0.0.1:4190/company.team/app/editor-api/file?namespace=company.team&path=%2Fpage.json'&&error.message.startsWith(`Failed to load resource: the server responded with a status of ${status} (`),id+' unexpected browser error');}
   const writes=evidence.state.inventory.filter(item=>item.method==='PUT');
+  if(id==='P3-T12-parent-readonly'){
+    const readonly=evidence.observation.readonly;
+    assert.ok(readonly,'readonly keyboard and storage evidence required');
+    const discovery=readonly.discovery;
+    assert.ok(discovery,'saved reference discovery and click evidence required');
+    assert.deepEqual(discovery.beforeClick.relatedReads,[]);
+    assert.equal(discovery.beforeClick.inventory.filter(item=>item.url.includes('/related-file')).length,0,'no target prefetch');
+    assert.equal(discovery.forgedStatus,403);
+    assert.equal(discovery.siblingStatus,403);
+    assert.deepEqual(discovery.rejected.relatedReads,[]);
+    assert.equal(discovery.rejected.schema,discovery.beforeClick.schema);
+    assert.equal(discovery.rejected.version,discovery.beforeClick.version);
+    assert.deepEqual(discovery.rejected.files,discovery.beforeClick.files);
+    assert.deepEqual(discovery.afterClick.relatedReads,[{namespace:'company',path:'/page.json',sourcePath:'/page.json'}]);
+    assert.equal(writes.length,0);
+    assert.notEqual(readonly.attemptedText,readonly.before);
+    assert.equal(JSON.parse(readonly.attemptedText).title,'P3 changed field');
+    assert.equal(JSON.parse(readonly.before).title,'Parent original');
+    assert.equal(readonly.after,readonly.before);
+    assert.equal(evidence.observation.draft,readonly.before);
+    assert.equal(readonly.saveDisabled,true);
+    assert.equal(readonly.parentBefore.namespace,'company');
+    assert.equal(readonly.parentBefore.path,'/page.json');
+    assert.equal(readonly.parentBefore.canWrite,false);
+    assert.equal(readonly.parentBefore.readonly,true);
+    const related=evidence.requests.filter(item=>item.method==='GET'&&new URL(item.url).pathname.endsWith('/editor-api/related-file'));
+    assert.ok(related.some(item=>{const query=new URL(item.url).searchParams;return query.get('sourcePath')==='/page.json'&&query.get('namespace')==='company'&&query.get('path')==='/page.json';}),'browser must click the saved reference');
+    for(const item of evidence.state.inventory){const url=new URL(item.url,'http://127.0.0.1:4190');if(/\/editor-api\/(tree|file|directory)$/.test(url.pathname))assert.equal(url.searchParams.get('namespace'),'company.team','ordinary endpoints stay in current namespace');}
+    assert.equal(JSON.parse(readonly.parentBefore.text).title,'Parent original');
+    assert.deepEqual(readonly.parentAfter,readonly.parentBefore);
+  }
+  if(id==='P3-T08-invalid-json'){
+    assert.equal(writes.length,0,'invalid native Code must not issue PUT');
+    assert.equal(evidence.observation.draft,'{\n  "type":');
+    assert.match(evidence.observation.status,/Unexpected end of JSON input/);
+  }
   if(id==='P3-T04-visual-edit'){
     assert.equal(writes.length,1);assert.equal(writes[0].status,200);
     assert.equal(JSON.parse(writes[0].body).title,'P3 visual field saved');
@@ -25,7 +61,31 @@ export function checkSemantics(id,evidence,matrix){
   if(id==='P3-T15-theme-locale-width-focus'){
     const expected=[];for(const locale of ['en','zh_CN'])for(const theme of ['light','dark','dark-2','syncWithSystem'])for(const width of [1440,390])expected.push([locale,theme,width]);
     assert.deepEqual(matrix.map(item=>[item.locale,item.theme,item.width]),expected,'exact 16 matrix rows');
-    for(const row of matrix){assert.deepEqual(row.errors,[]);assert.deepEqual(row.refreshedPreferences,{theme:row.theme,locale:row.locale});assert.equal(row.focus.overflow,false);assert.equal(row.focus.tag,'BUTTON');assert.equal(row.focus.outline,'solid');assert.equal(row.focus.outlineWidth,'3px');assert.equal(row.focus.background,row.theme==='light'?'rgb(245, 245, 250)':'rgb(24, 24, 36)');assert.equal(row.visual.effectiveBackground,row.theme==='light'?'rgb(255, 255, 255)':'rgb(7, 13, 20)');assert.equal(row.visual.color,row.theme==='light'?'rgb(21, 27, 38)':'rgb(247, 248, 250)');}
+    for(const row of matrix){
+      assert.equal(row.editingTheme,'light');assert.equal(row.themeControlDisabled,true);
+      assert.equal(row.preview?.resolvedTheme,row.theme==='light'?'light':'dark');
+      assert.equal(row.preview.rendererTheme,row.preview.resolvedTheme==='light'?'cxd':'dark');
+      const inputClasses=row.preview.inputRendererClass?.split(/\s+/)||[];
+      assert.ok(inputClasses.includes(`${row.preview.rendererTheme}-TextControl-input`),'actual input renderer class must match preview theme');
+      assert.ok(!inputClasses.includes(`${row.preview.rendererTheme==='dark'?'cxd':'dark'}-TextControl-input`),'opposite input renderer theme must not remain');
+      assert.equal(row.preview.returnedEditingLight,true);
+      const channels=value=>{const values=typeof value==='string'?value.match(/^rgb\((\d+), (\d+), (\d+)\)$/)?.slice(1).map(Number):undefined;assert.ok(values?.length===3&&values.every(channel=>channel>=0&&channel<=255),'valid computed RGB required');return values;};
+      const pageClasses=row.preview.pageClass?.split(/\s+/)||[];
+      assert.ok(pageClasses.includes(`${row.preview.rendererTheme}-Page`),'actual Page class required');
+      assert.ok(!pageClasses.includes(`${row.preview.rendererTheme==='dark'?'cxd':'dark'}-Page`),'opposite Page theme must not remain');
+      const pageBackground=channels(row.preview.pageBackground),titleBackground=channels(row.preview.titleBackground),titleColor=channels(row.preview.titleColor);
+      assert.ok(row.preview.resolvedTheme==='dark'?Math.max(...pageBackground)<100:Math.min(...pageBackground)>200,'Page background must match preview theme');
+      const luminance=values=>values.map(value=>{const channel=value/255;return channel<=0.04045?channel/12.92:((channel+0.055)/1.055)**2.4;}).reduce((total,channel,index)=>total+channel*[0.2126,0.7152,0.0722][index],0);
+      const foregroundLuminance=luminance(titleColor),backgroundLuminance=luminance(titleBackground);
+      const contrast=(Math.max(foregroundLuminance,backgroundLuminance)+0.05)/(Math.min(foregroundLuminance,backgroundLuminance)+0.05);
+      assert.ok(contrast>=4.5,'title contrast recomputed from RGB must be at least 4.5');
+      assert.ok(Number.isFinite(row.preview.titleContrast)&&Math.abs(row.preview.titleContrast-contrast)<=1e-6,'reported title contrast must match recomputed RGB contrast');
+      const background=channels(row.preview.inputBackground),foreground=channels(row.preview.inputColor);
+      assert.equal(background?.length,3,'preview computed input background required');assert.equal(foreground?.length,3,'preview computed input color required');
+      assert.ok(row.preview.resolvedTheme==='dark'?Math.max(...background)<100&&Math.min(...foreground)>140:Math.min(...background)>200&&Math.max(...foreground)<100,'preview input colors must match preferred theme');
+    }
+    for(const row of matrix){const channels=row.codeBackground?.match(/[\d.]+/g)?.slice(0,3).map(Number);assert.equal(channels?.length,3,'native Code background must be recorded');assert.ok(Math.min(...channels)>200,'editing native Code background must remain light');}
+    for(const row of matrix){assert.deepEqual(row.errors,[]);assert.deepEqual(row.refreshedPreferences,{theme:row.theme,locale:row.locale});assert.equal(row.focus.overflow,false);assert.equal(row.focus.tag,'BUTTON');assert.equal(row.focus.outline,'solid');assert.equal(row.focus.outlineWidth,'3px');assert.equal(row.focus.background,'rgb(245, 245, 250)');assert.equal(row.visual.effectiveBackground,'rgb(255, 255, 255)');assert.equal(row.visual.color,'rgb(21, 27, 38)');}
   }
 }
 export function checkReport(report,expected){

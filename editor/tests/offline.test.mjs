@@ -3,6 +3,11 @@ import assert from 'node:assert/strict';
 import {offlineSchema,visualSchema,previewDocument,mergeVisual,prepareVisual} from '../src/offline.mjs';
 import {requestGeneration} from '../src/request-generation.mjs';
 import {visualDraft,saveEnabled} from '../src/draft-state.mjs';
+test('visual preparation and validation preserve typed business data without adding component IDs',()=>{
+ const source={type:'page',data:{records:[{type:'user',name:'Alice'},{type:'user',name:'Bob'}]},body:[]};
+ const prepared=prepareVisual(source);assert.deepEqual(prepared.data,source.data);
+ assert.deepEqual(JSON.parse(visualDraft(prepared,prepared)).data,source.data);
+});
 test('offline retains simple expressions and controls, removes network and code',()=>{
   const original={id:'page',type:'page',body:[{id:'text',type:'tpl',tpl:'Hello ${name}'},{id:'input',type:'input-text',name:'name'}],api:'https://invalid.example',onEvent:{click:{script:'alert(1)'}}};
   const safe=offlineSchema(original);

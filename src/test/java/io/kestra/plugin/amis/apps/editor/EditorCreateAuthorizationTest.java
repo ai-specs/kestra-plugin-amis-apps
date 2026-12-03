@@ -38,6 +38,115 @@ import static org.mockito.Mockito.when;
 
 class EditorCreateAuthorizationTest {
     @Test
+    void ordinaryFileAndTreeCannotReadParentNamespaces() {
+        var factory=mock(io.kestra.core.storages.NamespaceFactory.class);
+        var handler=handler(deniedCreateGate(),factory);
+        for(String kind:java.util.List.of("file","tree")){
+            var request=HttpRequest.GET("/company.team/app/editor-api/"+kind+"?namespace=company&path=/page.json");
+            assertStatus(HttpStatus.FORBIDDEN,()->handle(handler,request,"editor-api/"+kind));
+        }
+        verifyNoInteractions(factory);
+    }
+
+    @Test
+    void referencedParentReadRequiresBothSourceAndTargetRead() throws Exception {
+        var factory=mock(io.kestra.core.storages.NamespaceFactory.class);
+        var source=mock(io.kestra.core.storages.Namespace.class);
+        var parent=mock(io.kestra.core.storages.Namespace.class);
+        when(factory.of(null,"company.team")).thenReturn(source);
+        when(factory.of(null,"company")).thenReturn(parent);
+        var sourceFile=io.kestra.core.storages.NamespaceFile.of("company.team","/page.json",1);
+        var parentFile=io.kestra.core.storages.NamespaceFile.of("company","/layout.json",1);
+        when(source.get(java.nio.file.Path.of("/page.json"))).thenReturn(sourceFile);
+        when(parent.get(java.nio.file.Path.of("/layout.json"))).thenReturn(parentFile);
+        when(source.getFileContent(sourceFile)).thenAnswer(call->new java.io.ByteArrayInputStream(
+            "{\"type\":\"page\",\"definitions\":{\"layout\":{\"$ref\":\"nsfile:///layout.json\"}}}".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        when(parent.getFileContent(parentFile)).thenAnswer(call->new java.io.ByteArrayInputStream(
+            "{\"type\":\"page\",\"title\":\"Parent layout\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var gate=deniedCreateGate();
+        var request=HttpRequest.GET("/company.team/app/editor-api/related-file?namespace=company&path=/layout.json&sourcePath=/page.json");
+        var response=handle(handler(gate,factory),request,"editor-api/related-file");
+        assertEquals(HttpStatus.OK,response.getStatus());
+        var body=(java.util.Map<?,?>)response.body();
+        assertEquals(true,body.get("readonly"));assertEquals(false,body.get("canWrite"));
+        assertEquals("company",body.get("namespace"));
+        verify(gate).authorize(any(),argThat(operation->operation.resource()==TypedAuthorization.Resource.NAMESPACE_FILE
+            &&operation.action()==TypedAuthorization.Action.READ&&"company.team".equals(operation.namespace())&&"/page.json".equals(operation.resourceId())));
+        verify(gate).authorize(any(),argThat(operation->operation.resource()==TypedAuthorization.Resource.NAMESPACE_FILE
+            &&operation.action()==TypedAuthorization.Action.READ&&"company".equals(operation.namespace())&&"/layout.json".equals(operation.resourceId())));
+    }
+
+    @Test
+    void unrelatedParentFileIsDeniedBeforeTargetStorageAccess() throws Exception {
+        var factory=mock(io.kestra.core.storages.NamespaceFactory.class);
+        var source=mock(io.kestra.core.storages.Namespace.class);
+        when(factory.of(null,"company.team")).thenReturn(source);
+        var file=io.kestra.core.storages.NamespaceFile.of("company.team","/page.json",1);
+        when(source.get(java.nio.file.Path.of("/page.json"))).thenReturn(file);
+        when(source.getFileContent(file)).thenAnswer(call->new java.io.ByteArrayInputStream("{\"type\":\"page\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var request=HttpRequest.GET("/company.team/app/editor-api/related-file?namespace=company&path=/unrelated.json&sourcePath=/page.json");
+        assertStatus(HttpStatus.FORBIDDEN,()->handle(handler(deniedCreateGate(),factory),request,"editor-api/related-file"));
+        verify(factory,never()).of(null,"company");
+    }
+
+    @Test
+    void siblingNamespaceCannotBeOpenedAsRelatedResource() {
+        var factory=mock(io.kestra.core.storages.NamespaceFactory.class);
+        var request=HttpRequest.GET("/company.team/app/editor-api/related-file?namespace=company2&path=/layout.json&sourcePath=/page.json");
+        assertStatus(HttpStatus.FORBIDDEN,()->handle(handler(deniedCreateGate(),factory),request,"editor-api/related-file"));
+        verifyNoInteractions(factory);
+    }
+
+    @Test
+    void unsavedClientReferenceCannotAuthorizeRelatedResource() throws Exception {
+        var factory=mock(io.kestra.core.storages.NamespaceFactory.class);
+        var source=mock(io.kestra.core.storages.Namespace.class);
+        when(factory.of(null,"company.team")).thenReturn(source);
+        var file=io.kestra.core.storages.NamespaceFile.of("company.team","/page.json",1);
+        when(source.get(java.nio.file.Path.of("/page.json"))).thenReturn(file);
+        when(source.getFileContent(file)).thenAnswer(call->new java.io.ByteArrayInputStream("{\"type\":\"page\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var request=HttpRequest.GET("/company.team/app/editor-api/related-file?namespace=company&path=/layout.json&sourcePath=/page.json&draft=%7B%22%24ref%22%3A%22nsfile%3A%2F%2F%2Flayout.json%22%7D");
+        assertStatus(HttpStatus.FORBIDDEN,()->handle(handler(deniedCreateGate(),factory),request,"editor-api/related-file"));
+        verify(factory,never()).of(null,"company");
+    }
+
+    @Test
+    void relatedSourceReadDenialCannotAccessAnyFileStorage() {
+        var factory=mock(io.kestra.core.storages.NamespaceFactory.class);
+        var gate=deniedCreateGate();
+        doAnswer(call->{
+            var operation=(TypedAuthorization.Operation)call.getArgument(1);
+            return Mono.just(operation.resource()==TypedAuthorization.Resource.NAMESPACE_FILE
+                ?TypedAuthorization.Decision.deny("file read denied")
+                :TypedAuthorization.Decision.allow(TypedAuthorization.QueryDomain.unrestricted()));
+        }).when(gate).authorize(any(),any());
+        var request=HttpRequest.GET("/company.team/app/editor-api/related-file?namespace=company&path=/layout.json&sourcePath=/page.json");
+        assertStatus(HttpStatus.FORBIDDEN,()->handle(handler(gate,factory),request,"editor-api/related-file"));
+        verifyNoInteractions(factory);
+    }
+
+    @Test
+    void relatedTargetReadDenialCannotReadParentStorage() throws Exception {
+        var factory=mock(io.kestra.core.storages.NamespaceFactory.class);
+        var source=mock(io.kestra.core.storages.Namespace.class);
+        when(factory.of(null,"company.team")).thenReturn(source);
+        var file=io.kestra.core.storages.NamespaceFile.of("company.team","/page.json",1);
+        when(source.get(java.nio.file.Path.of("/page.json"))).thenReturn(file);
+        when(source.getFileContent(file)).thenAnswer(call->new java.io.ByteArrayInputStream(
+            "{\"type\":\"page\",\"definitions\":{\"layout\":{\"$ref\":\"nsfile:///layout.json\"}}}".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var gate=deniedCreateGate();
+        doAnswer(call->{
+            var operation=(TypedAuthorization.Operation)call.getArgument(1);
+            return Mono.just(operation.resource()==TypedAuthorization.Resource.NAMESPACE_FILE&&"company".equals(operation.namespace())
+                ?TypedAuthorization.Decision.deny("parent read denied")
+                :TypedAuthorization.Decision.allow(TypedAuthorization.QueryDomain.unrestricted()));
+        }).when(gate).authorize(any(),any());
+        var request=HttpRequest.GET("/company.team/app/editor-api/related-file?namespace=company&path=/layout.json&sourcePath=/page.json");
+        assertStatus(HttpStatus.FORBIDDEN,()->handle(handler(gate,factory),request,"editor-api/related-file"));
+        verify(factory,never()).of(null,"company");
+    }
+
+    @Test
     void fileCreateDeniedBeforeReadingBodyOrOpeningNamespace() {
         var namespaceFactory = mock(io.kestra.core.storages.NamespaceFactory.class);
         var gate = deniedCreateGate();
