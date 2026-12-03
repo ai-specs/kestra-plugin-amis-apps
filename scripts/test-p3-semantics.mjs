@@ -5,6 +5,7 @@ import {checkProductionCase} from './p3-semantics.mjs';
 const sha=value=>createHash('sha256').update(value).digest('hex');
 const identity={subject:'test',issuer:'http://localhost',audience:'kestra-ui',expiresAt:2000000000,algorithm:'RS256',signatureVerified:true,
   signedProjection:{subject:'test',issuer:'http://localhost',audience:'kestra-ui',expiresAt:2000000000},privateProofSha256:'a'.repeat(64)};
+const creationDenied=()=>({responses:['file','directory'].map(kind=>({method:'POST',kind,status:403})),sideEffects:{windowMs:5000,before:{hash:'same'},after:{hash:'same'},observations:[{sources:{hash:'same'}},{sources:{hash:'same'}}]}});
 test('concurrency evidence must bind both statuses and actual winner bytes',()=>{
   const text='{"type":"page"}';const value={caseId:'P3-P10-same-version-two-jvms',identity,
     responses:[{status:200,ifMatch:'version',requestBody:text,body:{sha256:sha(text)}},{status:412,ifMatch:'version',requestBody:'loser',body:{status:412}}],loserDraft:'loser',savedBytes:{text},jvmContainerIds:['one','two']};
@@ -25,8 +26,16 @@ test('refresh requires fresh bearer denial and signature projection binding',()=
 });
 test('denial requires full observation window and unchanged inventory',()=>{
   const value={caseId:'P3-P08-csrf-denial',identity,responses:[{status:403},{status:403}],sideEffects:{windowMs:5000,before:{hash:'same'},after:{hash:'same'},observations:[{sources:{hash:'same'}},{sources:{hash:'same'}}]}};
+  value.creationMissingCsrf=creationDenied();value.creationInvalidCsrf=creationDenied();
   assert.equal(checkProductionCase(value),true);
   for(const change of [copy=>copy.sideEffects.windowMs=0,copy=>copy.sideEffects.after.hash='changed',copy=>copy.responses[0].status=200]){
+    const copy=structuredClone(value);change(copy);assert.throws(()=>checkProductionCase(copy));
+  }
+});
+test('POST file and directory CSRF denials require independent unchanged storage evidence',()=>{
+  const value={caseId:'P3-P08-csrf-denial',identity,responses:[{status:403},{status:403}],sideEffects:creationDenied().sideEffects,creationMissingCsrf:creationDenied(),creationInvalidCsrf:creationDenied()};
+  assert.equal(checkProductionCase(value),true);
+  for(const change of [copy=>delete copy.creationMissingCsrf,copy=>copy.creationInvalidCsrf.responses.pop(),copy=>copy.creationMissingCsrf.sideEffects.after.hash='mutated']){
     const copy=structuredClone(value);change(copy);assert.throws(()=>checkProductionCase(copy));
   }
 });

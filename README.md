@@ -76,6 +76,8 @@ schema 可以读取当前或父级文件，不另加文件级授权；编辑管�
 编辑器要求精确 Flow READ 与对应文件管理 READ/LIST/UPDATE，不要求 Flow EXECUTE，
 也不创建 execution。父级文件只读；保存仅更新当前 namespace 中已存在的 JSON 页面，
 不修改 Flow 声明，不静默另存。冲突保留草稿，必须重新读取后处理。
+Files 面板按 namespace、目录、文件分层显示，支持筛选已装载的节点。新建文件或文件夹
+仅适用于当前 namespace，需要 CREATE 权限；新页面文件不会自动成为 Flow 声明的页面。
 并发锁、If-Match、预览限制与错误码见[编辑器契约](docs/runtime-contract.md#p3-编辑器契约)。
 
 ## 正式产物

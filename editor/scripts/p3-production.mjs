@@ -196,6 +196,19 @@ async function deniedEffects(operation){
   return {responses,sideEffects:{before,after:observations.at(-1).sources,observations,windowMs:observations.at(-1).elapsedMs,
     coverage:{database:'six-full-business-tables-and-queue-content-offset',storage:'whole-test-volume-hashes',queue:'all-except-exact-identity-free-vnode-coordination'}}};
 }
+async function deniedCreation(targetNamespace,token){
+  return deniedEffects(async()=>{
+    const responses=[];
+    for(const kind of ['file','directory']){
+      const path=kind==='file'?'/denied-create.json':'/denied-folder';
+      const url=`${options.baseUrl}/${namespace}/${flowId}/editor-api/${kind}?`+new URLSearchParams({namespace:targetNamespace,path});
+      const response=await page.request.post(url,{headers:{'Content-Type':'application/json',...(token?{'X-CSRF-TOKEN':token}:{})},data:JSON.stringify({type:'page',body:[]})});
+      assert.equal(response.status(),403);
+      responses.push({method:'POST',kind,targetNamespace,path,status:response.status()});
+    }
+    return responses;
+  });
+}
 async function run(id,operation){
   if(stopping||options.caseIds&&!options.caseIds.includes(id))return;
   const evidence={runId:options.runId,caseId:id,authorizationMode:'A',realRbac:false,identity,requests:[],responses:[]};
@@ -296,6 +309,27 @@ try{
     await page.goto(options.baseUrl+`/${namespace}/${flowId}/pages/home`);
     await expect(page.getByRole('heading',{name:'P3 production UI saved',exact:true})).toBeVisible();
     evidence.renderedTitle='P3 production UI saved';evidence.identity=identity;
+    await page.goto(options.baseUrl+editorPath);
+    await page.getByRole('button',{name:'Files',exact:true}).click();
+    const created=[];
+    for(const [kind,target] of [['file','/created-page.json'],['directory','/created-folder']]){
+      await page.getByRole('button',{name:kind==='file'?'New file':'New folder',exact:true}).click();
+      await page.getByRole('textbox',{name:'New path',exact:true}).fill(target);
+      const pending=page.waitForResponse(response=>response.request().method()==='POST'&&new URL(response.url()).pathname.endsWith('/editor-api/'+kind));
+      await page.getByRole('button',{name:'Create',exact:true}).click();
+      const response=await pending;assert.equal(response.status(),201);
+      await expect(page.getByRole('treeitem',{name:(kind==='directory'?'▸ ':'')+target,exact:true})).toBeVisible();
+      if(kind==='file'){
+        const read=await page.request.get(fileUrl(namespace,target));assert.equal(read.status(),200);
+        const actual=await read.json();assert.equal(JSON.parse(actual.text).type,'page');
+        const native=await page.request.get(options.baseUrl+`/api/v1/main/namespaces/${namespace}/files?`+new URLSearchParams({path:target}));
+        assert.equal(native.status(),200);assert.equal(sha256(await native.body()),actual.sha256);
+        created.push({kind,path:target,status:201,readbackSha256:actual.sha256});
+      }else created.push({kind,path:target,status:201,treeVisible:true});
+      const duplicate=await page.request.post(`${options.baseUrl}/${namespace}/${flowId}/editor-api/${kind}?`+new URLSearchParams({namespace,path:target}),{headers:{'Content-Type':'application/json','X-CSRF-TOKEN':await csrf()},data:JSON.stringify({type:'page',body:[]})});
+      assert.equal(duplicate.status(),409);created.at(-1).duplicateStatus=409;
+    }
+    evidence.created=created;
   });
   await run('P3-P08-csrf-denial',async evidence=>{
     await page.goto(options.baseUrl+editorPath);
@@ -309,6 +343,8 @@ try{
       return results;
     });
     Object.assign(evidence,observed);evidence.identity=identity;
+    evidence.creationMissingCsrf=await deniedCreation(namespace,null);
+    evidence.creationInvalidCsrf=await deniedCreation(namespace,'invalid-p3-token');
   });
   await run('P3-P06-parent-write-denial',async evidence=>{
     await page.goto(options.baseUrl+editorPath);
@@ -320,6 +356,7 @@ try{
       const body=await jsonResponse(response);assert.equal(response.status(),403);
       return [{method:'PUT',targetNamespace:'company.p3',path:filePath,status:response.status(),body}];
     }));evidence.identity=identity;evidence.openedParent=parent;
+    evidence.creationParentDenied=await deniedCreation('company.p3',token);
   });
   await run('P3-P07-target-substitution-denial',async evidence=>{
     const token=await csrf();
@@ -420,7 +457,8 @@ try{
       Object.assign(evidence,await deniedEffects(async()=>{
         const denied=await page.request.put(fileUrl(),{headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token,'If-Match':opened.etag},data:JSON.stringify({...original,title:'reader-must-not-save'})});
         const body=await jsonResponse(denied);assert.equal(denied.status(),403);return [{method:'PUT',path:filePath,status:403,body}];
-      }));evidence.audit=audit().slice(before);assert.ok(!evidence.audit.some(item=>item.kind==='namespace'&&item.operation.includes('putFile')));policyEvidence(evidence);
+      }));evidence.creationPermissionDenied=await deniedCreation(namespace,token);
+      evidence.audit=audit().slice(before);assert.ok(!evidence.audit.some(item=>item.kind==='namespace'&&item.operation.includes('putFile')));policyEvidence(evidence);
     });
     await run('P3-P05-runtime-only-denial',async evidence=>{
       await signIn(editorPath,'p3-runtime');

@@ -6,6 +6,19 @@ html,body,#editor-root{height:100%;margin:0;font-family:Inter,Arial,sans-serif}
 .workspace{display:flex;flex:1;min-height:0}
 .workspace>aside{width:220px;flex-shrink:0;overflow:auto;padding:12px;border-right:1px solid #8884}
 .workspace>aside button{display:block;margin:6px 0}
+.file-tools{display:flex;align-items:center;gap:6px;margin:8px 0}
+.file-tools input{min-width:0;width:100%;font:inherit;font-size:12px;padding:6px;border:1px solid #8885;border-radius:4px;background:inherit;color:inherit}
+.file-tools a{padding:6px;text-decoration:none}
+.file-tools button{display:inline-flex!important;align-items:center;justify-content:center;margin:0!important;padding:5px!important;border:1px solid #8885;background:transparent;color:inherit;border-radius:3px}
+.file-tools svg{width:18px;height:18px;flex-shrink:0}
+.workspace>aside [role=treeitem]{width:100%;text-align:left;border:0;background:transparent;color:inherit;padding:5px 8px;border-radius:4px;font-size:12px}
+.workspace>aside [role=treeitem]:hover{background:#8882}
+.workspace>aside [role=treeitem]{display:flex;align-items:center;gap:6px;min-height:30px;margin:0;border-radius:0}
+.workspace>aside [role=treeitem][aria-selected=true]{background:#8883}
+.workspace>aside [role=treeitem]:focus-visible{outline:2px solid #8b5cf6;outline-offset:-2px}
+.workspace>aside [role=treeitem] svg{width:16px;height:16px;flex-shrink:0}
+.file-chevron{display:inline-block;width:10px;flex-shrink:0}
+.file-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .workspace>main{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:auto}
 .workspace>main>.toolbar{flex-wrap:wrap;flex-shrink:0}
 .shell>header select,.shell>header button,.workspace>aside button,.toolbar>button{font:inherit;font-size:12px;padding:4px 10px;cursor:pointer}
@@ -14,6 +27,10 @@ html,body,#editor-root{height:100%;margin:0;font-family:Inter,Arial,sans-serif}
 .toolbar>strong{font-size:12px;margin-right:auto}
 .toolbar>h1{font-size:13px;white-space:nowrap;margin:0}
 .toolbar>select{font:inherit;font-size:12px;max-width:160px}
+.toolbar>button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:30px;border:1px solid #8885;border-radius:4px;background:transparent;color:inherit}
+.toolbar>button:hover:not(:disabled){background:#8882}
+.toolbar>.files-toggle[aria-expanded=true]{background:#8883}
+.toolbar>button svg{width:18px;height:18px;flex-shrink:0}
 .toolbar>strong{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .shell button:focus-visible,.shell select:focus-visible,.shell textarea:focus-visible,.shell a:focus-visible{outline:3px solid #8c5bff;outline-offset:2px}
 .toolbar>button:disabled,.workspace>aside button:disabled{cursor:default;opacity:.5}

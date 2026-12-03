@@ -8,11 +8,12 @@ import java.util.List;
 
 class EditorAuthorizationTest {
     @Test void formalManagementOperationsUseCurrentContractAndExactFileId(){
-        for(Action action:List.of(Action.READ,Action.UPDATE)){
+        for(Action action:List.of(Action.READ,Action.UPDATE,Action.CREATE)){
             var operation=EditorHandler.managementOperation(Resource.NAMESPACE_FILE,action,"company.p3.team","/pages/home.json",false);
             assertEquals(TypedAuthorization.CONTRACT_VERSION,operation.contractVersion());
             assertEquals(2,operation.contractVersion());assertEquals("/pages/home.json",operation.resourceId());
             assertEquals(Coverage.SINGLE,operation.coverage());assertEquals(Source.REST,operation.source());
+            assertEquals(action==Action.READ?SideEffect.READ_ONLY:SideEffect.STORAGE_WRITE,operation.sideEffect());
         }
     }
     @Test void treeReadAndListDomainsIntersectByExactPath(){

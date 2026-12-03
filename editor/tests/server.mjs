@@ -24,9 +24,23 @@ createServer(async(request,response)=>{
     if(url.pathname==='/__test/fault'&&request.method==='POST'){let raw='';for await(const chunk of request)raw+=chunk;fault=JSON.parse(raw);send({fault});return;}
     if(url.pathname==='/__test/seed'&&request.method==='POST'){let raw='';for await(const chunk of request)raw+=chunk;const value=JSON.parse(raw);schema=JSON.stringify(value.schema);version++;send({version});return;}
     const entry={method:request.method,url:url.pathname+url.search,status:null};inventory.push(entry);response.on('finish',()=>{entry.status=response.statusCode;});
-    if(url.pathname.endsWith('/editor-api/tree')){response.setHeader('Content-Type','application/json');response.end(JSON.stringify(url.searchParams.get('path')==='/nested'?[{path:'/nested/child.json',directory:false}]:[{path:'/page.json',directory:false},{path:'/nested',directory:true}]));return;}
+    if(url.pathname.endsWith('/editor-api/directory')&&request.method==='POST'){
+      const namespace=url.searchParams.get('namespace'),path=url.searchParams.get('path');
+      if(namespace!=='company.team'){response.statusCode=403;send({});return;}
+      if(files.has(namespace+path)){response.statusCode=409;send({});return;}
+      files.set(namespace+path,null);response.statusCode=201;send({path,directory:true});return;
+    }
+    if(url.pathname.endsWith('/editor-api/tree')){response.setHeader('Content-Type','application/json');response.end(JSON.stringify(url.searchParams.get('path')==='/nested'?[{path:'/nested/child.json',directory:false}]:[{path:'/page.json',directory:false},{path:'/nested',directory:true},...[...files].filter(([key])=>key.startsWith('company.team/')&&key.slice('company.team/'.length).indexOf('/')===-1).map(([key,value])=>({path:key.slice('company.team'.length),directory:value===null}))]));return;}
     if(url.pathname.endsWith('/editor-api/file')){
       response.setHeader('Content-Type','application/json');
+      if(request.method==='POST'){
+        const namespace=url.searchParams.get('namespace'),path=url.searchParams.get('path');
+        let body='';for await(const chunk of request)body+=chunk;entry.body=body;
+        if(namespace!=='company.team'){response.statusCode=403;send({});return;}
+        if(path==='/page.json'||files.has(namespace+path)){response.statusCode=409;send({});return;}
+        if(JSON.parse(body).type!=='page'){response.statusCode=400;send({});return;}
+        files.set(namespace+path,body);response.statusCode=201;send({...content(),namespace,path,text:body});return;
+      }
       if(request.method==='PUT'){
         if(url.searchParams.get('namespace')!=='company.team'){response.statusCode=403;response.end('{}');return;}
         if(fault){response.statusCode=fault.status;fault=null;response.end('{}');return;}

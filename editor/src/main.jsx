@@ -3,6 +3,7 @@ import ReactDOM from 'react-dom';
 import './monaco.mjs';
 import {Editor} from 'amis-editor';
 import {ShortcutKey} from 'amis-editor-core';
+import {Modal} from 'amis-ui';
 import lightSkin from 'amis/lib/themes/cxd.css?inline';
 import darkSkin from 'amis/lib/themes/dark.css?inline';
 import 'amis-ui/lib/themes/cxd';
@@ -17,6 +18,7 @@ import {messages} from './messages.mjs';
 import {visualSchema as offlineSchema,previewDocument,mergeVisual,prepareVisual} from './offline.mjs';
 import {requestGeneration} from './request-generation.mjs';
 import {visualDraft,saveEnabled} from './draft-state.mjs';
+import {fileTree} from './file-tree.mjs';
 const boot=JSON.parse(document.getElementById('editor-bootstrap').textContent);
 const csrf=document.querySelector('meta[name="csrf-token"]').content;
 const descriptor=requirePublishedPreferences(contract);
@@ -39,8 +41,20 @@ function App(){
  const dirty=file&&draft!==(file.baseline??file.text);
  const opening=useRef(requestGeneration()),listing=useRef(requestGeneration());
  const editorRef=useRef(null);
- const [mobile,setMobile]=useState(false),[filesOpen,setFilesOpen]=useState(false);
+ const [mobile,setMobile]=useState(false),[filesOpen,setFilesOpen]=useState(false),[fileFilter,setFileFilter]=useState('');
  const firstPageOpened=useRef(false);
+ const [rootOpen,setRootOpen]=useState(true);
+ const [creation,setCreation]=useState(null),[creationPath,setCreationPath]=useState('');
+ async function createEntry(){
+  if(busy||!creation||ns!==boot.namespace)return;
+  const target=creationPath.trim();
+  if(!/^\/[A-Za-z0-9_.-]+(?:\/[A-Za-z0-9_.-]+)*$/.test(target)||target.split('/').some(part=>part==='.'||part==='..')||creation==='file'&&!target.endsWith('.json')){setMessage(zh?'请输入有效的绝对路径，页面文件必须以 .json 结尾':'Use an absolute path; page files must end with .json');return;}
+  setBusy(true);
+  try{
+   await api(creation==='file'?'file':'directory',ns,target,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf},body:creation==='file'?JSON.stringify({type:'page',title:target.split('/').at(-1),body:[]}):'{}'});
+   setCreation(null);setTree(await api('tree',ns,'/'));setExpanded(new Set());setMessage(zh?'已创建':'Created');
+  }catch(error){setMessage(error.message);}finally{setBusy(false);}
+ }
  const busyRef=useRef(false);busyRef.current=busy;
  const modeRef=useRef({mode,preview});modeRef.current={mode,preview};
  useEffect(()=>{if(dirty)setMessage('');},[draft,dirty]);
@@ -66,6 +80,14 @@ function App(){
  const visualCache=useRef(null);
  const projected=useMemo(()=>visualCache.current?.draft===draft?visualCache.current.value:value??null,[draft]);
  const dark=preference?.resolvedTheme!=='light';
+ function renderFiles(entries,level=2){return entries.map(entry=><div key={entry.path} role="none">
+  <button disabled={busy} role="treeitem" aria-label={(entry.directory?'▸ ':'')+entry.path} aria-level={level} aria-selected={!entry.directory?path===entry.path:undefined} aria-expanded={entry.directory?(Boolean(fileFilter)||expanded.has(entry.path)):undefined} style={{paddingLeft:12+(level-1)*16}} title={entry.path} onClick={()=>entry.directory?expand(entry):open(entry.path)}>
+   <span aria-hidden="true" className="file-chevron">{entry.directory?(expanded.has(entry.path)||fileFilter?'⌄':'›'):''}</span>
+   <svg viewBox="0 0 24 24" aria-hidden="true" data-file-type={entry.directory?'folder':'json'}><path fill="currentColor" d={entry.directory?'M10 4H2v16h20V6H12l-2-2Z':'M5 3H9V5H7V10L5 12L7 14V19H9V21H5V15L2 12L5 9V3M19 3V9L22 12L19 15V21H15V19H17V14L19 12L17 10V5H15V3H19Z'}/></svg>
+   <span className="file-name">{entry.path.split('/').filter(Boolean).at(-1)}</span>
+  </button>
+  {entry.directory&&(fileFilter||expanded.has(entry.path))&&<div role="group">{renderFiles(entry.children,level+1)}</div>}
+ </div>);}
  useEffect(()=>{if(!preview)return;setPreviewSource('');let alive=true;const base=`/${boot.namespace}/${boot.flowId}/editor-assets/`;Promise.all([fetch(base+'preview.js',{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview unavailable');return response.text();}),fetch(base+(dark?'preview-dark.css':'preview.css'),{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview styles unavailable');return response.text();})]).then(([script,css])=>{if(alive)setPreviewSource(previewDocument(new URL(base+'preview.js',location.origin).href,css,JSON.parse(draft),crypto.randomUUID().replaceAll('-',''),location.origin,base+'preview.js',script,{theme:dark?'dark':'light',locale:preference?.locale}));}).catch(error=>{if(alive)setMessage(error.message);});return()=>{alive=false;};},[preview,dark,preference?.locale]);
  return <div className={'shell '+(dark?'dark':'')}>
   <style>{dark?darkSkin:lightSkin}</style>
@@ -74,13 +96,16 @@ function App(){
     <h2>{text.pages}</h2>
     {boot.pages.map(page=><a key={page.pageId} href={page.url} target="_blank" rel="noopener noreferrer">{text.run}</a>)}
     <h2>{text.files}</h2>
-    <div role="tree" aria-label={text.files}>{tree.map(entry=><button disabled={busy} role="treeitem" aria-expanded={entry.directory?expanded.has(entry.path):undefined} key={entry.path} onClick={()=>entry.directory?expand(entry):open(entry.path)}>{entry.directory?'▸ ':''}{entry.path}</button>)}</div>
-    <button disabled={busy} onClick={()=>loadTree('/')}>/</button>
+    <div className="file-tools"><input type="search" aria-label={zh?'筛选文件':'Filter files'} placeholder={zh?'筛选文件':'Filter files'} value={fileFilter} onChange={event=>setFileFilter(event.target.value)}/>{['file','directory'].map(kind=><button key={kind} disabled={busy||ns!==boot.namespace} aria-label={kind==='file'?(zh?'新建文件':'New file'):(zh?'新建文件夹':'New folder')} title={kind==='file'?(zh?'新建文件':'New file'):(zh?'新建文件夹':'New folder')} onClick={()=>{setCreation(kind);setCreationPath('/');}}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d={kind==='file'?'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6m-1 1.5L18.5 9H13V3.5M11 12h2v3h3v2h-3v3h-2v-3H8v-2h3v-3Z':'M10 4H2v16h20V6H12l-2-2m1 5h2v3h3v2h-3v3h-2v-3H8v-2h3V9Z'}/></svg></button>)}</div>
+    <div role="tree" aria-label={text.files}>
+     <button role="treeitem" aria-level={1} aria-expanded={rootOpen} aria-label={ns} className="file-root" onClick={()=>setRootOpen(!rootOpen)}><span aria-hidden="true" className="file-chevron">{rootOpen?'⌄':'›'}</span>{ns}</button>
+     {rootOpen&&<div role="group">{renderFiles(fileTree(tree,fileFilter))}</div>}
+    </div>
    </aside>
    <main>
     <div className="toolbar">
      <h1>{text.title}</h1>
-     <button aria-expanded={filesOpen} onClick={()=>setFilesOpen(!filesOpen)}>{text.files}</button>
+     <button className="files-toggle" aria-expanded={filesOpen} onClick={()=>setFilesOpen(!filesOpen)}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 4H2v16h20V6H12l-2-2m10 14H4V6h5.17l2 2H20v10Z"/></svg>{text.files}</button>
      {boot.pages.map(page=><button key={page.pageId} disabled={busy} onClick={()=>open(page.path)}>{page.pageId}</button>)}
      <select disabled={busy} aria-label={text.namespace} value={ns} onChange={event=>{if(dirty&&!confirm(text.changed))return;opening.current.invalidate();listing.current.invalidate();setNs(event.target.value);setFile(null);setDraft('');setPath('');setFilesOpen(true);}}>{boot.namespaces.map(item=><option key={item}>{item}</option>)}</select>
      <strong title={ns+path}>{ns}{path}{dirty?' *':''}</strong>
@@ -107,6 +132,11 @@ function App(){
     </>}
    </main>
   </div>
+  <Modal show={Boolean(creation)} onHide={()=>{if(!busy)setCreation(null);}} closeOnEsc={!busy} theme={dark?'dark':'cxd'}>
+   <Modal.Header>{creation==='file'?(zh?'新建文件':'New file'):(zh?'新建文件夹':'New folder')}</Modal.Header>
+   <Modal.Body><label>{zh?'路径':'Path'}<input aria-label={zh?'新建路径':'New path'} value={creationPath} disabled={busy} onChange={event=>setCreationPath(event.target.value)}/></label><p>{creation==='file'?(zh?'创建 JSON 页面，不修改 Flow 声明':'Create a JSON page without changing the Flow declaration'):''}</p></Modal.Body>
+   <Modal.Footer><button disabled={busy} onClick={()=>setCreation(null)}>{zh?'取消':'Cancel'}</button><button disabled={busy} onClick={()=>void createEntry()}>{zh?'创建':'Create'}</button></Modal.Footer>
+  </Modal>
  </div>;
 }
 ReactDOM.render(<App/>,document.getElementById('editor-root'));

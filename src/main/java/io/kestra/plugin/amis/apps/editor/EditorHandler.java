@@ -58,7 +58,7 @@ public final class EditorHandler {
     static Operation managementOperation(Resource resource,Action action,String namespace,String path,boolean query){
         return new Operation(TypedAuthorization.CONTRACT_VERSION,Source.REST,resource,action,"main",namespace,path,
             new QueryDomain(List.of(namespace),List.of(),List.of(),true,query),query?Coverage.COMPLETE_QUERY:Coverage.SINGLE,
-            Aggregate.NONE,action==Action.UPDATE?SideEffect.STORAGE_WRITE:SideEffect.READ_ONLY);
+            Aggregate.NONE,action==Action.UPDATE||action==Action.CREATE?SideEffect.STORAGE_WRITE:SideEffect.READ_ONLY);
     }
     private Mono<MutableHttpResponse<?>> dispatch(HttpRequest<?> request, RbacAuthorizer.Principal principal,
         PublishedFlowAccess.Snapshot snapshot, String kind) {
@@ -103,6 +103,18 @@ public final class EditorHandler {
                         .map(read->entry).onErrorResume(HttpStatusException.class,error->error.getStatus()==HttpStatus.FORBIDDEN
                             ?Mono.empty():Mono.error(error)),1)
                     .collectList().map(HttpResponse::ok));
+        }
+        if (request.getMethod()==HttpMethod.POST) {
+            boolean directory=kind.equals("editor-api/directory");
+            var creationTarget=new EditorFiles.Target(tenant,ns,targetNs,directory?path+"/placeholder.json":path);
+            if(creationTarget.readonly())return Mono.error(new HttpStatusException(HttpStatus.FORBIDDEN,"Parent files are read-only"));
+            return allowed(principal,Resource.NAMESPACE_FILE,Action.CREATE,targetNs,path,false).flatMap(create -> {
+                if(directory)return Mono.fromCallable(()->HttpResponse.created(files.createDirectory(creationTarget,path)));
+                return allowed(principal,Resource.NAMESPACE_FILE,Action.READ,targetNs,path,false)
+                    .flatMap(read->allowed(principal,Resource.NAMESPACE_FILE,Action.UPDATE,targetNs,path,false)
+                        .map(decision->true).onErrorResume(HttpStatusException.class,error->error.getStatus()==HttpStatus.FORBIDDEN?Mono.just(false):Mono.error(error))
+                        .flatMap(canWrite->readBody(request).flatMap(bytes->Mono.fromCallable(()->content(files.create(creationTarget,bytes),canWrite).status(HttpStatus.CREATED)))));
+            });
         }
         var target=new EditorFiles.Target(tenant,ns,targetNs,path);
         return allowed(principal,Resource.NAMESPACE_FILE,Action.READ,targetNs,path,false).flatMap(ignore -> {

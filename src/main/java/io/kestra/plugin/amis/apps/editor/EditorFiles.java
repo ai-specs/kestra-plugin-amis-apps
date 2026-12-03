@@ -80,6 +80,31 @@ public final class EditorFiles {
             return after;
         });
     }
+    public Content create(Target target, byte[] bytes) throws Exception {
+        if (target.readonly()) throw denied();
+        if (bytes == null || bytes.length == 0 || bytes.length > MAX_BYTES) throw bad();
+        byte[] owned = bytes.clone();
+        AmisSchema.parse(owned);
+        return lock.withLock(target.key(), () -> {
+            var namespace = factory.of(target.storageTenant(), target.namespace());
+            if (namespace.exists(Path.of(target.path()))) throw new HttpStatusException(HttpStatus.CONFLICT,"File already exists");
+            namespace.putFile(Path.of(target.path()),new ByteArrayInputStream(owned),io.kestra.core.storages.Namespace.Conflicts.ERROR);
+            Content after = open(target);
+            if (!after.sha256().equals(hash(owned))) throw new HttpStatusException(HttpStatus.CONFLICT,"Create result is uncertain; reload the file");
+            return after;
+        });
+    }
+    public Entry createDirectory(Target target, String directory) throws Exception {
+        if (target.readonly()) throw denied();
+        new SchemaReference(directory + "/placeholder.json");
+        if (!target.path().equals(directory + "/placeholder.json")) throw bad();
+        return lock.withLock(target.key(), () -> {
+            var namespace = factory.of(target.storageTenant(), target.namespace());
+            if (namespace.exists(Path.of(directory))) throw new HttpStatusException(HttpStatus.CONFLICT,"Directory already exists");
+            namespace.createDirectory(Path.of(directory));
+            return new Entry(directory,true);
+        });
+    }
     static byte[] bounded(InputStream input) throws Exception {
         byte[] bytes = input.readNBytes(MAX_BYTES + 1);
         if (bytes.length == 0 || bytes.length > MAX_BYTES) throw new HttpStatusException(HttpStatus.REQUEST_ENTITY_TOO_LARGE, "Schema size is invalid");

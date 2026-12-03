@@ -7,6 +7,18 @@ export function checkProductionCase(value){
   assert.ok(value.identity?.signedProjection);assert.equal(value.identity.subject,value.identity.signedProjection.subject);
   assert.match(value.identity.privateProofSha256,/^[a-f0-9]{64}$/);
   const id=value.caseId;
+  const creationDenials={
+    'P3-P04-readonly-denial':['creationPermissionDenied'],
+    'P3-P06-parent-write-denial':['creationParentDenied'],
+    'P3-P08-csrf-denial':['creationMissingCsrf','creationInvalidCsrf']
+  }[id]||[];
+  for(const key of creationDenials){
+    const denied=value[key];assert.ok(denied,'Missing POST creation denial: '+key);
+    assert.deepEqual(denied.responses.map(row=>[row.method,row.kind,row.status]),[['POST','file',403],['POST','directory',403]]);
+    assert.ok(denied.sideEffects.windowMs>=5000);assert.deepEqual(denied.sideEffects.before,denied.sideEffects.after);
+    assert.ok(denied.sideEffects.observations.length>=2);
+    for(const row of denied.sideEffects.observations)assert.deepEqual(row.sources,denied.sideEffects.before);
+  }
   assert.ok(known.includes(id),'Unknown production case ID');
   const signed=value.identity.signedProjection;
   assert.equal(value.identity.issuer,signed.issuer);assert.deepEqual(value.identity.audience,signed.audience);
@@ -27,6 +39,8 @@ export function checkProductionCase(value){
     assert.ok(listing>=0&&enumeration>listing);
   }
   if(id==='P3-P03-save-render-readback'){
+    assert.deepEqual(value.created.map(row=>[row.kind,row.status,row.duplicateStatus]),[['file',201,409],['directory',201,409]]);
+    assert.match(value.created[0].readbackSha256,/^[a-f0-9]{64}$/);assert.equal(value.created[1].treeVisible,true);
     const response=value.responses.find(item=>item.status===200&&item.method==='PUT');assert.ok(response);
     assert.equal(hash(value.savedBytes.text),value.savedBytes.sha256);assert.equal(response.body.sha256,value.savedBytes.sha256);
     assert.equal(JSON.parse(value.savedBytes.text).title,value.renderedTitle);
