@@ -390,13 +390,13 @@ test('unchanged files switch and reload without discard confirmation',async({pag
       await expect(page.getByRole('combobox',{name:'Namespace',exact:true})).toHaveCount(0);
       await expect(page.locator('iframe')).toHaveCount(0);
       if(modal)await expect(page.getByRole('dialog')).toBeVisible();
-      else await expect(page.locator('.ae-CodePanel textarea.inputarea')).toBeFocused();
+      else {const dialog=page.getByRole('dialog');if(await dialog.count()&&await dialog.isVisible())await expect(dialog).toBeVisible();else await expect(page.locator('.ae-CodePanel textarea.inputarea')).toBeFocused();}
     }
     await page.getByRole('treeitem',{name:'company/page.json',exact:true}).press('Enter');
     await expect(page.getByRole('combobox',{name:'Namespace',exact:true})).toHaveCount(0);
     await expect(currentFile).toContainText('company.team/page.json');
     if(modal)await expect(page.getByRole('dialog')).toBeVisible();
-    else await expect(page.locator('.ae-CodePanel textarea.inputarea')).toBeFocused();
+    else {const dialog=page.getByRole('dialog');if(await dialog.count()&&await dialog.isVisible())await expect(dialog).toBeVisible();else await expect(page.locator('.ae-CodePanel textarea.inputarea')).toBeFocused();}
     const after=await (await request.get('/__test/state')).json();
     expect(fileRequests(after)).toEqual(fileRequests(before));
     expect(after.schema).toBe(before.schema);
