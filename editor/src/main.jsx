@@ -74,12 +74,19 @@ function App(){
  };
  let validPage=false;try{validPage=JSON.parse(draft)?.type==='page';}catch{}
  const documentPending=codePending&&validPage;
+ function returnToCode(){
+  const input=document.querySelector('.ae-CodePanel textarea');
+  input?.focus();
+  requestAnimationFrame(()=>{
+   if(![...document.querySelectorAll('[role="dialog"]')].some(node=>node.getClientRects().length))input?.focus();
+  });
+ }
  function allowDocumentAction(discard=true){
   if(busy)return false;
   if([...document.querySelectorAll('[role="dialog"]')].some(node=>node.getClientRects().length))return false;
   if(file?.readonly)return true;
-  try{if(JSON.parse(draft)?.type!=='page')throw Error(text.root);}catch(error){setMessage(error.message);document.querySelector('.ae-CodePanel textarea')?.focus();return false;}
-  if(codePending){document.querySelector('.ae-CodePanel textarea')?.focus();return false;}
+  try{if(JSON.parse(draft)?.type!=='page')throw Error(text.root);}catch(error){setMessage(error.message);returnToCode();return false;}
+  if(codePending){returnToCode();return false;}
   return !discard||!dirty||confirm(text.changed);
  }
  function beginVisualAction(event){
