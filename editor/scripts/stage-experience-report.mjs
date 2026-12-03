@@ -15,9 +15,10 @@ const expected=['native component panel canvas and property panel are usable',
   'native component insertion and field properties persist after reload',
   'native undo redo survive the isolated preview round trip',
   'a new draft clears the previous saved message',
-  'switching files resets history without undoing into another file'];
+  'switching files resets history without undoing into another file',
+  'unchanged files switch and reload without discard confirmation'];
 assert.deepEqual(specs.map(spec=>spec.title),expected);
-assert.equal(report.stats.expected,5);assert.equal(report.stats.unexpected,0);assert.equal(report.stats.skipped,0);assert.equal(report.stats.flaky,0);
+assert.equal(report.stats.expected,6);assert.equal(report.stats.unexpected,0);assert.equal(report.stats.skipped,0);assert.equal(report.stats.flaky,0);
 const stage=resolve(directory,'stage');await mkdir(stage,{recursive:true});
 const cases=[];
 for(const [index,spec] of specs.entries()){
@@ -35,5 +36,5 @@ for(const [index,spec] of specs.entries()){
 }
 await writeFile(resolve(stage,'report.json'),JSON.stringify({schemaVersion:1,
   scope:'TEST TRANSPORT ONLY; no production identity, authorization or storage proof',
-  inputs,originalReportSha256:hash(raw),cases,passed:5,failed:0,skipped:0,notRun:0},null,2)+'\n');
-console.log('Native editor experience: 5 passed, 0 failed/skipped/notRun; source and assets unchanged');
+  inputs,originalReportSha256:hash(raw),cases,passed:6,failed:0,skipped:0,notRun:0},null,2)+'\n');
+console.log('Native editor experience: 6 passed, 0 failed/skipped/notRun; source and assets unchanged');

@@ -1,4 +1,3 @@
-// Loaded entries form one tree, rather than a flat list of absolute paths.
 export function fileTree(entries, filter='') {
  const unique=new Map(entries.map(entry=>[entry.path,entry]));
  const query=filter.trim().toLocaleLowerCase();

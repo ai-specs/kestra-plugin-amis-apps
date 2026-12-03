@@ -119,7 +119,7 @@ async function raceEditors(evidence,secondOrigin){
     }
     const opened=[];
     for(const target of [page,other.page]){
-      await target.getByRole('button',{name:'home',exact:true}).click();
+      await target.getByRole('button',{name:'Reload',exact:true}).click();
       await expect(target.locator('input[name="title"]')).toBeVisible();
       await target.getByRole('button',{name:'JSON',exact:true}).click();
       await expect(target.getByRole('textbox',{name:'JSON schema'})).toBeVisible();
@@ -272,12 +272,12 @@ try{
   await run('P3-P01-login-direct-refresh',async evidence=>{
     await signIn();evidence.identity=identity;
     await expect(page.getByRole('heading',{name:'AMIS Editor',exact:true})).toBeVisible();
-    await page.reload();await expect(page.getByRole('button',{name:'home',exact:true})).toBeVisible();
+    await page.reload();await expect(page.getByRole('button',{name:'Reload',exact:true})).toBeVisible();
     assert.equal(new URL(page.url()).pathname,editorPath);
     evidence.finalPath=editorPath;evidence.refreshed=true;
   });
   await run('P3-P03-save-render-readback',async evidence=>{
-    await page.goto(options.baseUrl+editorPath);await page.getByRole('button',{name:'home',exact:true}).click();
+    await page.goto(options.baseUrl+editorPath);await page.getByRole('button',{name:'Reload',exact:true}).click();
     const current=await jsonResponse(await page.request.get(fileUrl(),{timeout:10000}));
     const diagnostic=await page.request.put(fileUrl(),{timeout:10000,headers:{'Content-Type':'application/json',
       'X-CSRF-TOKEN':await csrf(),'If-Match':current.etag},data:JSON.stringify({...original,title:'P3 direct HTTP diagnostic'})});
@@ -286,7 +286,7 @@ try{
     evidence.directDiagnostic={status:diagnostic.status(),body:diagnosticText};
     console.log('P3 direct PUT diagnostic status='+diagnostic.status()+' body='+diagnosticText);
     assert.equal(diagnostic.status(),200,'Direct authenticated conditional save failed before UI test');
-    await page.reload();await page.getByRole('button',{name:'home',exact:true}).click();
+    await page.reload();await page.getByRole('button',{name:'Reload',exact:true}).click();
     await page.getByRole('heading',{name:'P3 direct HTTP diagnostic',exact:true}).click();
     await expect(page.locator('input[name="title"]')).toBeVisible();
     await page.locator('input[name="title"]').fill('P3 production UI saved');await page.locator('input[name="title"]').press('Tab');
@@ -452,7 +452,7 @@ try{
     await run('P3-P04-readonly-denial',async evidence=>{
       await signIn(editorPath,'p3-reader');const response=await page.request.get(fileUrl());const opened=await jsonResponse(response);
       assert.equal(response.status(),200);assert.equal(opened.canWrite,false);
-      await page.getByRole('button',{name:'home',exact:true}).click();await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
+      await page.getByRole('button',{name:'Reload',exact:true}).click();await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
       const before=audit().length;const token=await csrf();
       Object.assign(evidence,await deniedEffects(async()=>{
         const denied=await page.request.put(fileUrl(),{headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token,'If-Match':opened.etag},data:JSON.stringify({...original,title:'reader-must-not-save'})});

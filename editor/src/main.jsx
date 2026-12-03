@@ -22,6 +22,9 @@ import {fileTree} from './file-tree.mjs';
 const boot=JSON.parse(document.getElementById('editor-bootstrap').textContent);
 const csrf=document.querySelector('meta[name="csrf-token"]').content;
 const descriptor=requirePublishedPreferences(contract);
+function ToolButton({label,icon,emphasize=false,...props}){
+ return <button {...props} aria-label={label} title={label}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d={icon}/></svg>{emphasize&&label}</button>;
+}
 async function api(kind,ns,path,options={}){
  const url=new URL(boot.apiBase+kind,location.origin);url.searchParams.set('namespace',ns);url.searchParams.set('path',path);
  const response=await fetch(url,{credentials:'same-origin',redirect:'error',...options});
@@ -93,9 +96,6 @@ function App(){
   <style>{dark?darkSkin:lightSkin}</style>
   <div className="workspace">
    <aside hidden={!filesOpen}>
-    <h2>{text.pages}</h2>
-    {boot.pages.map(page=><a key={page.pageId} href={page.url} target="_blank" rel="noopener noreferrer">{text.run}</a>)}
-    <h2>{text.files}</h2>
     <div className="file-tools"><input type="search" aria-label={zh?'筛选文件':'Filter files'} placeholder={zh?'筛选文件':'Filter files'} value={fileFilter} onChange={event=>setFileFilter(event.target.value)}/>{['file','directory'].map(kind=><button key={kind} disabled={busy||ns!==boot.namespace} aria-label={kind==='file'?(zh?'新建文件':'New file'):(zh?'新建文件夹':'New folder')} title={kind==='file'?(zh?'新建文件':'New file'):(zh?'新建文件夹':'New folder')} onClick={()=>{setCreation(kind);setCreationPath('/');}}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d={kind==='file'?'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6m-1 1.5L18.5 9H13V3.5M11 12h2v3h3v2h-3v3h-2v-3H8v-2h3v-3Z':'M10 4H2v16h20V6H12l-2-2m1 5h2v3h3v2h-3v3h-2v-3H8v-2h3V9Z'}/></svg></button>)}</div>
     <div role="tree" aria-label={text.files}>
      <button role="treeitem" aria-level={1} aria-expanded={rootOpen} aria-label={ns} className="file-root" onClick={()=>setRootOpen(!rootOpen)}><span aria-hidden="true" className="file-chevron">{rootOpen?'⌄':'›'}</span>{ns}</button>
@@ -106,18 +106,18 @@ function App(){
     <div className="toolbar">
      <h1>{text.title}</h1>
      <button className="files-toggle" aria-expanded={filesOpen} onClick={()=>setFilesOpen(!filesOpen)}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 4H2v16h20V6H12l-2-2m10 14H4V6h5.17l2 2H20v10Z"/></svg>{text.files}</button>
-     {boot.pages.map(page=><button key={page.pageId} disabled={busy} onClick={()=>open(page.path)}>{page.pageId}</button>)}
      <select disabled={busy} aria-label={text.namespace} value={ns} onChange={event=>{if(dirty&&!confirm(text.changed))return;opening.current.invalidate();listing.current.invalidate();setNs(event.target.value);setFile(null);setDraft('');setPath('');setFilesOpen(true);}}>{boot.namespaces.map(item=><option key={item}>{item}</option>)}</select>
      <strong title={ns+path}>{ns}{path}{dirty?' *':''}</strong>
      {ns!==boot.namespace&&<span>{text.readonly}</span>}
-     <button disabled={!file||busy} onClick={()=>open(path)} title={text.reload}>{text.reload}</button>
-     <button disabled={!saveEnabled(file,draft,busy)} onClick={save}>{text.save}</button>
-     <button disabled={busy||!file} aria-pressed={mobile} onClick={()=>setMobile(!mobile)}>{mobile?(zh?'桌面':'Desktop'):(zh?'手机':'Mobile')}</button>
-     <button disabled={busy||!file} onClick={()=>editorRef.current?.undo()}>{zh?'撤销':'Undo'}</button>
-     <button disabled={busy||!file} onClick={()=>editorRef.current?.redo()}>{zh?'重做':'Redo'}</button>
+     <ToolButton label={text.reload} icon="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 8 8h-2a6 6 0 1 1-6-6c1.66 0 3.14.69 4.22 1.78L13 11h8V3l-3.35 3.35Z" disabled={busy} onClick={()=>open(path||boot.pages[0]?.path)}/>
+     <ToolButton label={text.save} emphasize icon="M17 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7l-4-4m-5 16a3 3 0 1 1 0-6 3 3 0 0 1 0 6m3-10H5V5h10v4Z" disabled={!saveEnabled(file,draft,busy)} onClick={save}/>
+     <ToolButton label={mobile?(zh?'桌面':'Desktop'):(zh?'手机':'Mobile')} icon={mobile?'M2 3h20v14h-8v2h4v2H6v-2h4v-2H2V3m2 2v10h16V5H4Z':'M7 1h10a2 2 0 0 1 2 2v18a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V3a2 2 0 0 1 2-2m0 4v14h10V5H7Z'} disabled={busy||!file} aria-pressed={mobile} onClick={()=>setMobile(!mobile)}/>
+     <ToolButton label={zh?'撤销':'Undo'} icon="M7 7V3l-7 7 7 7v-4h7a6 6 0 0 1 6 6h2A12 12 0 0 0 10 7H7Z" disabled={busy||!file} onClick={()=>editorRef.current?.undo()}/>
+     <ToolButton label={zh?'重做':'Redo'} icon="M17 7V3l7 7-7 7v-4h-7a6 6 0 0 0-6 6H2A12 12 0 0 1 14 7h3Z" disabled={busy||!file} onClick={()=>editorRef.current?.redo()}/>
      <ShortcutKey/>
      <button onClick={()=>setMode(mode==='json'?'visual':'json')}>{mode==='json'?text.visual:text.json}</button>
-     <button disabled={!file||busy} aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview?text.visual:text.preview}</button>
+     <ToolButton label={preview?text.visual:text.preview} emphasize icon="M12 5C7 5 2.73 8.11 1 12c1.73 3.89 6 7 11 7s9.27-3.11 11-7c-1.73-3.89-6-7-11-7m0 12a5 5 0 1 1 0-10 5 5 0 0 1 0 10m0-8a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z" disabled={!file||busy} aria-pressed={preview} onClick={()=>setPreview(!preview)}/>
+     {boot.pages.filter(page=>page.path===path).map(page=><a key={page.pageId} className="run-page" href={page.url} target="_blank" rel="noopener noreferrer">{text.run}</a>)}
     </div>
     <p role="status" hidden={!message}>{message}</p>
     {file&&<>

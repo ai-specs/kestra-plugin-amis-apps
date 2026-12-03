@@ -1,4 +1,5 @@
 import {test,expect} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
 
 const diagnostics=new WeakMap();
 test.beforeEach(async({page})=>{
@@ -17,8 +18,9 @@ test.afterEach(async({page},info)=>{
 async function open(page,request){
   await request.post('/__test/reset');
   await page.goto('/company.team/app/editor');
-  await page.getByRole('button',{name:'home',exact:true}).click();
+  await page.getByRole('button',{name:'Reload',exact:true}).click();
   await expect(page.getByRole('heading',{name:'P3 initial',exact:true})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
 }
 
 async function title(page,value){
@@ -79,7 +81,7 @@ test('native component insertion and field properties persist after reload',asyn
   visit(JSON.parse(state.schema));
   expect(nodes.find(node=>node.label==='Experience field')).toMatchObject({type:'input-text',name:'text',id:expect.any(String)});
   await page.reload();
-  await page.getByRole('button',{name:'home',exact:true}).click();
+  await page.getByRole('button',{name:'Reload',exact:true}).click();
   await expect(page.locator('.ae-Main').getByText('Experience field',{exact:true})).toBeVisible();
 });
 
@@ -136,4 +138,32 @@ test('switching files resets history without undoing into another file',async({p
   expect(JSON.parse(state.schema).title).toBe('P3 initial');
   expect(JSON.parse(state.files.find(([path])=>path==='company.team/nested/child.json')[1]).title).toBe('Nested file saved');
   expect(state.inventory.filter(row=>row.method==='PUT').every(row=>row.url.includes('child.json'))).toBe(true);
+});
+
+test('unchanged files switch and reload without discard confirmation',async({page,request})=>{
+  const dialogs=[];page.on('dialog',async dialog=>{dialogs.push(dialog.message());await dialog.dismiss();});
+  await open(page,request);
+  await page.getByRole('heading',{name:'P3 initial',exact:true}).click();
+  await expect(page.locator('input[name="title"]')).toHaveValue('P3 initial');
+  await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
+  await page.getByRole('button',{name:'Files',exact:true}).click();
+  await page.getByRole('treeitem',{name:'▸ /nested',exact:true}).click();
+  await page.getByRole('treeitem',{name:'/nested/child.json',exact:true}).click();
+  await expect(page.getByRole('heading',{name:'Nested page',exact:true})).toBeVisible();
+  const reloaded=page.waitForResponse(response=>response.request().method()==='GET'&&response.url().includes('/editor-api/file?'));
+  await page.getByRole('button',{name:'Reload',exact:true}).click();
+  await reloaded;
+  await expect(page.getByRole('button',{name:'Reload',exact:true})).toBeEnabled();
+  await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
+  await page.reload();await expect(page.getByRole('heading',{name:'P3 initial',exact:true})).toBeVisible();
+  expect(dialogs).toEqual([]);
+  await title(page,'P3 actual draft');
+  await page.getByRole('button',{name:'Reload',exact:true}).click();
+  expect(dialogs).toEqual(['Discard unsaved changes?']);
+  const form=JSON.parse(await readFile(new URL('../../examples/p3/home.json',import.meta.url)));
+  await request.post('/__test/seed',{data:{schema:form}});
+  page.removeAllListeners('dialog');page.on('dialog',dialog=>dialog.accept());
+  await page.goto('/company.team/app/editor');
+  await expect(page.locator('.ae-Editor')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
 });
