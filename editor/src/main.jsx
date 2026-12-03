@@ -42,6 +42,7 @@ function App(){
  const [mobile,setMobile]=useState(false),[filesOpen,setFilesOpen]=useState(false);
  const firstPageOpened=useRef(false);
  const busyRef=useRef(false);busyRef.current=busy;
+ const modeRef=useRef({mode,preview});modeRef.current={mode,preview};
  useEffect(()=>{if(dirty)setMessage('');},[draft,dirty]);
  useEffect(()=>()=>{opening.current.invalidate();listing.current.invalidate();},[]);
  const [expanded,setExpanded]=useState(new Set());
@@ -100,7 +101,7 @@ function App(){
      {value?.type==='page'?<div hidden={preview||mode==='json'} inert={busy?'':undefined} className={busy?'saving-editor':''}>
       <Editor key={ns+'\\u0000'+path} ref={editorRef} isMobile={mobile} appLocale={zh?'zh-CN':'en-US'} readonly={busy||!file.canWrite}
        onSave={()=>void save()} onPreview={()=>setPreview(true)} value={projected} schemaFilter={offlineSchema}
-       onChange={schema=>{if(busyRef.current||preview)return;try{const next=visualDraft(currentValue.current,schema);visualCache.current={draft:next,value:schema};setDraft(next);}catch(error){setMessage(error.message);setMode('json');}}}
+       onChange={schema=>{if(busyRef.current||modeRef.current.preview||modeRef.current.mode!=='visual')return;try{const next=visualDraft(currentValue.current,schema);visualCache.current={draft:next,value:schema};setDraft(next);}catch(error){setMessage(error.message);setMode('json');}}}
        preview={false} theme={dark?'dark':'cxd'} amisEnv={{fetcher:()=>Promise.reject(Error(text.offline)),jumpTo:()=>{throw Error(text.offline);},notify:(_type,msg)=>setMessage(msg),alert:msg=>setMessage(msg),confirm:()=>Promise.resolve(false)}}/>
      </div>:<p role="alert">{text.invalid}</p>}
     </>}
