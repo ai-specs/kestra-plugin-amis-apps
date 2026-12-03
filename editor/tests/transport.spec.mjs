@@ -27,7 +27,9 @@ const cases=[
   preferenceMatrix
 ];
 async function preferenceMatrix({page},info){
-  test.setTimeout(120000);
+  // The fixed 16 rows include preview colors/contrast and a refresh per row.
+  // CI 47119840685 completed all rows at the former 120s limit before evidence collection.
+  test.setTimeout(240000);
   const matrix=[];
   try{
     for(const locale of ['en','zh_CN'])for(const theme of ['light','dark','dark-2','syncWithSystem'])for(const width of [1440,390]){
