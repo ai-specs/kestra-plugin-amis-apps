@@ -58,7 +58,7 @@ createServer(async(request,response)=>{
       bytes=bytes.toString().replace('__AMIS_BASE__','/company.team/app/').replace('__AMIS_CSRF__','test-transport-csrf').replace('__AMIS_BOOTSTRAP__',JSON.stringify(bootstrap));
       const previewHash=createHash('sha256').update(await readFile(resolve(root,'assets/preview.js'))).digest('base64');
       const imageAssets=`http://${request.headers.host}/company.team/app/editor-assets/`;
-      response.setHeader('Content-Security-Policy',`default-src 'none'; script-src 'self' 'sha256-${previewHash}'; style-src 'self' 'unsafe-inline'; img-src data: ${imageAssets}; font-src 'self' data:; worker-src 'self'; connect-src 'self'; frame-src 'self'; media-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'`);
+      response.setHeader('Content-Security-Policy',[`default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'`,`default-src 'none'; script-src 'self' 'sha256-${previewHash}'; style-src 'self' 'unsafe-inline'; img-src data: ${imageAssets}; font-src 'self' data:; worker-src 'self'; connect-src 'self'; frame-src 'self'; media-src 'none'; object-src 'none'; base-uri 'self'; form-action 'none'; frame-ancestors 'self'`]);
     }
     response.setHeader('Content-Type',({'.html':'text/html','.js':'text/javascript','.css':'text/css','.woff':'font/woff','.woff2':'font/woff2','.ttf':'font/ttf'})[extname(path)]||'application/octet-stream');response.end(bytes);
   }catch(error){response.statusCode=500;response.end(error.message);}

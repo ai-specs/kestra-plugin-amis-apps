@@ -32,6 +32,10 @@ test('native component panel canvas and property panel are usable',async({page,r
   await open(page,request);
   await expect(page.locator('.ae-RendererPanel')).toBeVisible();
   await expect(page.locator('.ae-Main')).toBeVisible();
+  const layout=await page.locator('.ae-Editor').evaluate(node=>({top:node.getBoundingClientRect().top,width:node.getBoundingClientRect().width,viewport:innerWidth}));
+  expect(layout.top).toBeLessThanOrEqual(60);
+  expect(layout.width).toBeGreaterThanOrEqual(layout.viewport-2);
+  await expect(page.locator('.workspace>aside')).toBeHidden();
   await title(page,'P3 native property');
   await expect(page.locator('input[name="title"]')).toHaveValue('P3 native property');
   await expect(page.locator('.ae-RendererList-item').filter({hasText:'Input Text'}).first()).toBeVisible();
@@ -86,6 +90,7 @@ test('a new draft clears the previous saved message',async({page,request})=>{
 test('switching files resets history without undoing into another file',async({page,request})=>{
   await open(page,request);
   await title(page,'P3 previous file');
+  await page.getByRole('button',{name:'Files',exact:true}).click();
   await page.getByRole('treeitem',{name:'▸ /nested',exact:true}).click();
   page.once('dialog',dialog=>dialog.accept());
   await page.getByRole('treeitem',{name:'/nested/child.json',exact:true}).click();

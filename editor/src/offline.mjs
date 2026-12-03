@@ -44,7 +44,7 @@ export function previewDocument(script,css,schema,nonce,origin,assetPath,scriptB
   if(typeof scriptBytes!=='string'||/<\/script/i.test(scriptBytes))throw Error('Unsafe preview script bytes');
   const theme=preferences.theme==='dark'?'dark':'cxd';
   const locale=preferences.locale==='zh_CN'?'zh-CN':'en-US';
-  return `<!doctype html><html lang="${locale}"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${css.replace(/<\/style/gi,'< /style')}</style><div id="preview" data-theme="${theme}"></div><script id="preview-schema" type="application/json">${escaped}</script><script nonce="${nonce}">${scriptBytes}</script></html>`;
+  return `<!doctype html><html lang="${locale}"><meta http-equiv="Content-Security-Policy" content="${policy}"><style>${css.replace(/<\/style/gi,'< /style')}</style><div id="preview" data-theme="${theme}"></div><script id="preview-schema" type="application/json">${escaped}</script><script nonce="${nonce}" src="${target.href}"></script></html>`;
 }
 export function mergeVisual(original,edited) {
   const originals=new Map(),seen=new Set();

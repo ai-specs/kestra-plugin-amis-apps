@@ -1,14 +1,20 @@
 html,body,#editor-root{height:100%;margin:0;font-family:Inter,Arial,sans-serif}
 .shell{height:100%;display:flex;flex-direction:column;background:#f5f5fa;color:#252535}
 .shell.dark{background:#181824;color:#eee}
-.shell>header,.workspace>main>.toolbar{display:flex;gap:12px;align-items:center;padding:12px;border-bottom:1px solid #8884}
-.shell>header h1{font-size:20px;margin:0}
+.shell>header,.workspace>main>.toolbar{display:flex;gap:8px;align-items:center;padding:6px 12px;border-bottom:1px solid #8884;min-height:36px}
+.shell>header h1{font-size:14px;margin:0}
 .workspace{display:flex;flex:1;min-height:0}
 .workspace>aside{width:220px;flex-shrink:0;overflow:auto;padding:12px;border-right:1px solid #8884}
 .workspace>aside button{display:block;margin:6px 0}
 .workspace>main{display:flex;flex-direction:column;flex:1;min-width:0;min-height:0;overflow:auto}
 .workspace>main>.toolbar{flex-wrap:wrap;flex-shrink:0}
-.shell>header select,.workspace>aside button,.toolbar>button{font:inherit;padding:7px 12px;cursor:pointer}
+.shell>header select,.shell>header button,.workspace>aside button,.toolbar>button{font:inherit;font-size:12px;padding:4px 10px;cursor:pointer}
+.workspace>aside[hidden]{display:none}
+.workspace>main>p[hidden]{display:none}
+.toolbar>strong{font-size:12px;margin-right:auto}
+.toolbar>h1{font-size:13px;white-space:nowrap;margin:0}
+.toolbar>select{font:inherit;font-size:12px;max-width:160px}
+.toolbar>strong{max-width:240px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .shell button:focus-visible,.shell select:focus-visible,.shell textarea:focus-visible,.shell a:focus-visible{outline:3px solid #8c5bff;outline-offset:2px}
 .toolbar>button:disabled,.workspace>aside button:disabled{cursor:default;opacity:.5}
 .workspace>main>div>textarea{width:100%;height:100%;min-height:300px;background:inherit;color:inherit;font:14px monospace;padding:12px;box-sizing:border-box}

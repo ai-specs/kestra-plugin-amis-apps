@@ -381,6 +381,7 @@ try{
     await policyPhase();
     await run('P3-P02-tree-management-scope',async evidence=>{
       await signIn(editorPath,'p3-reader');const before=audit().length;
+      await page.getByRole('button',{name:'Files',exact:true}).click();
       const url=options.baseUrl+`/${namespace}/${flowId}/editor-api/tree?`+new URLSearchParams({namespace,path:'/pages'});
       const response=await page.request.get(url);const body=await jsonResponse(response);
       evidence.responses=[{method:'GET',path:new URL(url).pathname,status:response.status(),body}];

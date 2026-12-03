@@ -2,6 +2,7 @@ import React,{useEffect,useState,useRef,useMemo} from 'react';
 import ReactDOM from 'react-dom';
 import './monaco.mjs';
 import {Editor} from 'amis-editor';
+import {ShortcutKey} from 'amis-editor-core';
 import lightSkin from 'amis/lib/themes/cxd.css?inline';
 import darkSkin from 'amis/lib/themes/dark.css?inline';
 import 'amis-ui/lib/themes/cxd';
@@ -38,7 +39,8 @@ function App(){
  const dirty=file&&draft!==(file.baseline??file.text);
  const opening=useRef(requestGeneration()),listing=useRef(requestGeneration());
  const editorRef=useRef(null);
- const [mobile,setMobile]=useState(false);
+ const [mobile,setMobile]=useState(false),[filesOpen,setFilesOpen]=useState(false);
+ const firstPageOpened=useRef(false);
  const busyRef=useRef(false);busyRef.current=busy;
  useEffect(()=>{if(dirty)setMessage('');},[draft,dirty]);
  useEffect(()=>()=>{opening.current.invalidate();listing.current.invalidate();},[]);
@@ -56,13 +58,54 @@ function App(){
  useEffect(()=>{const request=listing.current.next();setTree([]);setExpanded(new Set());api('tree',ns,'/',{signal:request.signal}).then(value=>{if(request.current())setTree(value);}).catch(error=>{if(request.current())setMessage(error.message);});return()=>listing.current.invalidate();},[ns]);
  useEffect(()=>{const guard=event=>{if(dirty){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',guard);return()=>window.removeEventListener('beforeunload',guard);},[dirty]);
  async function open(target){if(busy||dirty&&!confirm(text.changed))return;const request=opening.current.next();setBusy(true);try{const value=await api('file',ns,target,{signal:request.signal});if(!request.current())return;if(value.namespace!==ns||value.path!==target)throw Error('Editor response target mismatch');let normalized=value.text;try{normalized=JSON.stringify(prepareVisual(JSON.parse(value.text)),null,2);}catch{setMode('json');}setFile({...value,baseline:normalized});setDraft(normalized);setPath(target);setMessage('');}catch(error){if(request.current())setMessage(error.message);}finally{if(request.current())setBusy(false);}}
+ useEffect(()=>{if(preference&&!firstPageOpened.current&&boot.pages.length){firstPageOpened.current=true;void open(boot.pages[0].path);}},[preference]);
  async function save(){if(busy||!file?.canWrite)return;const request=opening.current.next();setBusy(true);try{const value=JSON.parse(draft);if(value?.type!=='page')throw Error(text.root);const saved=await api('file',ns,path,{signal:request.signal,method:'PUT',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf,'If-Match':file.etag},body:draft});if(!request.current())return;if(saved.namespace!==ns||saved.path!==path)throw Error('Editor save target mismatch');setFile(saved);setDraft(saved.text);setMessage(text.saved);}catch(error){if(request.current())setMessage(error.message);}finally{if(request.current())setBusy(false);}}
  let value;try{value=JSON.parse(draft);}catch{}
  const currentValue=useRef(value);currentValue.current=value;
  const visualCache=useRef(null);
  const projected=useMemo(()=>visualCache.current?.draft===draft?visualCache.current.value:value??null,[draft]);
  const dark=preference?.resolvedTheme!=='light';
- useEffect(()=>{if(!preview)return;setPreviewSource('');let alive=true;const base=`/${boot.namespace}/${boot.flowId}/editor-assets/`;Promise.all([fetch(base+'preview.js',{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview unavailable');return response.text();}),fetch(base+(dark?'preview-dark.css':'preview.css'),{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview styles unavailable');return response.text();})]).then(([script,css])=>{if(alive)setPreviewSource(previewDocument(new URL(base+'preview.js',location.origin).href,css,JSON.parse(draft),crypto.randomUUID().replaceAll('-',''),location.origin,base+'preview.js',script,{theme:dark?'dark':'light',locale:preference?.locale}));}).catch(error=>{if(alive)setMessage(error.message);});return()=>{alive=false;};},[preview,draft,dark,preference?.locale]);
- return <div className={'shell '+(dark?'dark':'')}><style>{dark?darkSkin:lightSkin}</style><header><h1>{text.title}</h1><select disabled={busy} aria-label={text.namespace} value={ns} onChange={event=>{if(dirty&&!confirm(text.changed))return;opening.current.invalidate();listing.current.invalidate();setNs(event.target.value);setFile(null);setDraft('');setPath('');}}>{boot.namespaces.map(item=><option key={item}>{item}</option>)}</select><span>{ns!==boot.namespace?text.readonly:''}</span></header><div className="workspace"><aside><h2>{text.pages}</h2>{boot.pages.map(page=><div key={page.pageId}><button disabled={busy} onClick={()=>open(page.path)}>{page.pageId}</button><a href={page.url} target="_blank" rel="noopener noreferrer">{text.run}</a></div>)}<h2>{text.files}</h2><div role="tree" aria-label={text.files}>{tree.map(entry=><button disabled={busy} role="treeitem" aria-expanded={entry.directory?expanded.has(entry.path):undefined} key={entry.path} onClick={()=>entry.directory?expand(entry):open(entry.path)}>{entry.directory?'▸ ':''}{entry.path}</button>)}</div><button disabled={busy} onClick={()=>loadTree('/')}>/</button></aside><main><div className="toolbar"><strong>{ns}{path}{dirty?' *':''}</strong><button disabled={!file||busy} onClick={()=>open(path)}>{text.reload}</button><button disabled={!saveEnabled(file,draft,busy)} onClick={save}>{text.save}</button><button disabled={busy||!file} aria-pressed={mobile} onClick={()=>setMobile(!mobile)}>{mobile?(zh?'桌面':'Desktop'):(zh?'手机':'Mobile')}</button><button disabled={busy||!file} onClick={()=>editorRef.current?.undo()}>{zh?'撤销':'Undo'}</button><button disabled={busy||!file} onClick={()=>editorRef.current?.redo()}>{zh?'重做':'Redo'}</button><button onClick={()=>setMode(mode==='json'?'visual':'json')}>{mode==='json'?text.visual:text.json}</button><button disabled={!file||busy} aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview?text.visual:text.preview}</button></div><p role="status">{message}</p><p>{text.restricted}</p>{file&&<>{preview&&<iframe title={text.preview} sandbox="allow-scripts" srcDoc={previewSource}/>}<div hidden={preview||mode!=='json'}><textarea disabled={busy} aria-label="JSON schema" value={draft} onChange={event=>setDraft(event.target.value)} /></div>{value?.type==='page'?<div hidden={preview||mode==='json'} inert={busy?'':undefined} className={busy?'saving-editor':''}><Editor key={ns+'\u0000'+path} ref={editorRef} isMobile={mobile} appLocale={zh?'zh-CN':'en-US'} readonly={busy||!file.canWrite} onSave={()=>void save()} onPreview={()=>setPreview(true)} disabled={busy} value={projected} schemaFilter={offlineSchema} onChange={schema=>{if(busyRef.current)return;try{const next=visualDraft(currentValue.current,schema);visualCache.current={draft:next,value:schema};setDraft(next);}catch(error){setMessage(error.message);setMode('json');}}} preview={false} theme={dark?'dark':'cxd'} amisEnv={{fetcher:()=>Promise.reject(Error(text.offline)),jumpTo:()=>{throw Error(text.offline);},notify:(_type,msg)=>setMessage(msg),alert:msg=>setMessage(msg),confirm:()=>Promise.resolve(false)}}/></div>:<p role="alert">{text.invalid}</p>}</>}</main></div></div>;
+ useEffect(()=>{if(!preview)return;setPreviewSource('');let alive=true;const base=`/${boot.namespace}/${boot.flowId}/editor-assets/`;Promise.all([fetch(base+'preview.js',{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview unavailable');return response.text();}),fetch(base+(dark?'preview-dark.css':'preview.css'),{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview styles unavailable');return response.text();})]).then(([script,css])=>{if(alive)setPreviewSource(previewDocument(new URL(base+'preview.js',location.origin).href,css,JSON.parse(draft),crypto.randomUUID().replaceAll('-',''),location.origin,base+'preview.js',script,{theme:dark?'dark':'light',locale:preference?.locale}));}).catch(error=>{if(alive)setMessage(error.message);});return()=>{alive=false;};},[preview,dark,preference?.locale]);
+ return <div className={'shell '+(dark?'dark':'')}>
+  <style>{dark?darkSkin:lightSkin}</style>
+  <div className="workspace">
+   <aside hidden={!filesOpen}>
+    <h2>{text.pages}</h2>
+    {boot.pages.map(page=><a key={page.pageId} href={page.url} target="_blank" rel="noopener noreferrer">{text.run}</a>)}
+    <h2>{text.files}</h2>
+    <div role="tree" aria-label={text.files}>{tree.map(entry=><button disabled={busy} role="treeitem" aria-expanded={entry.directory?expanded.has(entry.path):undefined} key={entry.path} onClick={()=>entry.directory?expand(entry):open(entry.path)}>{entry.directory?'▸ ':''}{entry.path}</button>)}</div>
+    <button disabled={busy} onClick={()=>loadTree('/')}>/</button>
+   </aside>
+   <main>
+    <div className="toolbar">
+     <h1>{text.title}</h1>
+     <button aria-expanded={filesOpen} onClick={()=>setFilesOpen(!filesOpen)}>{text.files}</button>
+     {boot.pages.map(page=><button key={page.pageId} disabled={busy} onClick={()=>open(page.path)}>{page.pageId}</button>)}
+     <select disabled={busy} aria-label={text.namespace} value={ns} onChange={event=>{if(dirty&&!confirm(text.changed))return;opening.current.invalidate();listing.current.invalidate();setNs(event.target.value);setFile(null);setDraft('');setPath('');setFilesOpen(true);}}>{boot.namespaces.map(item=><option key={item}>{item}</option>)}</select>
+     <strong title={ns+path}>{ns}{path}{dirty?' *':''}</strong>
+     {ns!==boot.namespace&&<span>{text.readonly}</span>}
+     <button disabled={!file||busy} onClick={()=>open(path)} title={text.reload}>{text.reload}</button>
+     <button disabled={!saveEnabled(file,draft,busy)} onClick={save}>{text.save}</button>
+     <button disabled={busy||!file} aria-pressed={mobile} onClick={()=>setMobile(!mobile)}>{mobile?(zh?'桌面':'Desktop'):(zh?'手机':'Mobile')}</button>
+     <button disabled={busy||!file} onClick={()=>editorRef.current?.undo()}>{zh?'撤销':'Undo'}</button>
+     <button disabled={busy||!file} onClick={()=>editorRef.current?.redo()}>{zh?'重做':'Redo'}</button>
+     <ShortcutKey/>
+     <button onClick={()=>setMode(mode==='json'?'visual':'json')}>{mode==='json'?text.visual:text.json}</button>
+     <button disabled={!file||busy} aria-pressed={preview} onClick={()=>setPreview(!preview)}>{preview?text.visual:text.preview}</button>
+    </div>
+    <p role="status" hidden={!message}>{message}</p>
+    {file&&<>
+     {preview&&previewSource&&<iframe title={text.preview} sandbox="allow-scripts" srcDoc={previewSource}/>}
+     <div hidden={preview||mode!=='json'}><textarea disabled={busy} aria-label="JSON schema" value={draft} onChange={event=>setDraft(event.target.value)} /></div>
+     {value?.type==='page'?<div hidden={preview||mode==='json'} inert={busy?'':undefined} className={busy?'saving-editor':''}>
+      <Editor key={ns+'\\u0000'+path} ref={editorRef} isMobile={mobile} appLocale={zh?'zh-CN':'en-US'} readonly={busy||!file.canWrite}
+       onSave={()=>void save()} onPreview={()=>setPreview(true)} value={projected} schemaFilter={offlineSchema}
+       onChange={schema=>{if(busyRef.current||preview)return;try{const next=visualDraft(currentValue.current,schema);visualCache.current={draft:next,value:schema};setDraft(next);}catch(error){setMessage(error.message);setMode('json');}}}
+       preview={false} theme={dark?'dark':'cxd'} amisEnv={{fetcher:()=>Promise.reject(Error(text.offline)),jumpTo:()=>{throw Error(text.offline);},notify:(_type,msg)=>setMessage(msg),alert:msg=>setMessage(msg),confirm:()=>Promise.resolve(false)}}/>
+     </div>:<p role="alert">{text.invalid}</p>}
+    </>}
+   </main>
+  </div>
+ </div>;
 }
 ReactDOM.render(<App/>,document.getElementById('editor-root'));
