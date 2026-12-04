@@ -207,7 +207,7 @@ function App(){
     </div>
     <p role="status" hidden={!message}>{message}</p>
     {file&&<>
-     {preview&&previewSource&&<iframe title={text.preview} sandbox="allow-scripts" style={mobile?{width:395,maxWidth:'100%',alignSelf:'center'}:undefined} srcDoc={previewSource}/>}
+     {preview&&previewSource&&(mobile?<div className="preview-device ae-Preview AMISCSSWrapper is-mobile-body"><div className="ae-Preview-body is-mobile"><div className="ae-Preview-inner"><iframe title={text.preview} sandbox="allow-scripts" srcDoc={previewSource}/></div></div></div>:<iframe title={text.preview} sandbox="allow-scripts" srcDoc={previewSource}/>)}
      <div hidden={preview} inert={busy?'':undefined} className={busy?'saving-editor':''} onPointerDownCapture={beginVisualAction} onFocusCapture={beginVisualAction} onBeforeInputCapture={beginCodeInput} onPasteCapture={beginCodeInput}>
       <NativeCodeValidation.Provider value={codeParsed}>
       <Editor key={file.namespace+'\\u0000'+path+'\\u0000'+preference?.locale} ref={editorRef} isMobile={mobile} appLocale={zh?'zh-CN':'en-US'} readonly={!file.canWrite}

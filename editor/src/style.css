@@ -74,6 +74,9 @@ html,body,#editor-root{height:100%;margin:0;font-family:Inter,Arial,sans-serif}
 .workspace>main>p{padding:0 12px;flex-shrink:0}
 .workspace>aside a{color:#8550d6;display:block}
 .workspace>main>iframe{border:0;width:100%;flex:1;min-height:400px}
+.workspace>main>.preview-device{min-height:0;padding:16px;overflow:auto!important;box-sizing:border-box}
+.preview-device.ae-Preview>.ae-Preview-body.is-mobile{width:375px;max-width:100%;height:100%;min-height:400px;box-sizing:border-box;flex-shrink:0}
+.preview-device .ae-Preview-inner>iframe{display:block;width:100%;height:100%;border:0}
 .saving-editor{pointer-events:none;opacity:.75}
 .readonly-panel{order:-1;width:300px;min-width:240px;flex-shrink:0}
 .workspace>aside{display:flex;flex-direction:column;overflow:hidden;min-height:0}

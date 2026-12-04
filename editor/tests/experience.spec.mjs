@@ -253,7 +253,8 @@ test('native undo redo survive the isolated preview round trip',async({page,requ
   await open(page,request);
   const stored=await (await request.get('/__test/state')).json();
   const responsive=JSON.parse(stored.schema);
-  responsive.body.push({type:'select',name:'deviceChoice',label:'Device choice',options:['Alpha','Beta']},
+  responsive.body.push({type:'input-number',name:'deviceNumber',label:'Number'},
+    {type:'select',name:'deviceChoice',label:'Device choice',options:['Alpha','Beta']},
     {type:'tpl',tpl:'Desktop control',mobile:{tpl:'Mobile control'}});
   await request.post('/__test/seed',{data:{schema:responsive}});
   await page.reload();
@@ -271,11 +272,16 @@ test('native undo redo survive the isolated preview round trip',async({page,requ
     const select=frame.locator('[data-amis-name="deviceChoice"] [role="combobox"]');
     if(mobile)await expect(select).toHaveClass(/is-mobile/);
     else await expect(select).not.toHaveClass(/is-mobile/);
-    await expect.poll(()=>page.locator('iframe[title="Restricted offline preview"]').evaluate(node=>node.getBoundingClientRect().width)).toBe(mobile?395:1440);
+    await expect.poll(()=>page.locator('iframe[title="Restricted offline preview"]').evaluate(node=>node.getBoundingClientRect().width)).toBe(mobile?355:1440);
+    await expect.poll(()=>frame.locator('html').evaluate(node=>node.scrollWidth<=window.innerWidth)).toBe(true);
     const input=frame.locator('input[name="name"]');
     await input.fill(device);
     await expect(frame.getByText('Hello '+device,{exact:true})).toBeVisible();
     await expect(frame.locator('iframe')).toHaveCount(0);
+    const number=frame.locator('input[name="deviceNumber"]');
+    await number.fill('42');
+    await expect(number).toHaveValue('42');
+    if(mobile)await expect.poll(()=>number.evaluate(node=>{const rect=node.getBoundingClientRect();return rect.left>=0&&rect.right<=innerWidth;})).toBe(true);
   }
   await page.getByRole('button',{name:'Edit',exact:true}).click();
   await historyShortcut(page,'ControlOrMeta+z');
