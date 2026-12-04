@@ -161,7 +161,7 @@ function App(){
    {entry.directory&&<div role="group">{renderRelated(entry.children,namespace,level+1)}</div>}
   </div>
  </div>);}
- useEffect(()=>{if(!preview)return;setPreviewSource('');let alive=true;const base=`/${boot.namespace}/${boot.flowId}/editor-assets/`;Promise.all([fetch(base+'preview.js',{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview unavailable');return response.text();}),fetch(base+(dark?'preview-dark.css':'preview.css'),{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview styles unavailable');return response.text();})]).then(([script,css])=>{if(alive)setPreviewSource(previewDocument(new URL(base+'preview.js',location.origin).href,css,JSON.parse(draft),crypto.randomUUID().replaceAll('-',''),location.origin,base+'preview.js',script,{theme:dark?'dark':'light',locale:preference?.locale}));}).catch(error=>{if(alive)setMessage(error.message);});return()=>{alive=false;};},[preview,dark,preference?.locale]);
+ useEffect(()=>{if(!preview)return;setPreviewSource('');let alive=true;const base=`/${boot.namespace}/${boot.flowId}/editor-assets/`;Promise.all([fetch(base+'preview.js',{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview unavailable');return response.text();}),fetch(base+(dark?'preview-dark.css':'preview.css'),{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview styles unavailable');return response.text();})]).then(([script,css])=>{if(alive)setPreviewSource(previewDocument(new URL(base+'preview.js',location.origin).href,css,JSON.parse(draft),crypto.randomUUID().replaceAll('-',''),location.origin,base+'preview.js',script,{theme:dark?'dark':'light',locale:preference?.locale,mobile}));}).catch(error=>{if(alive)setMessage(error.message);});return()=>{alive=false;};},[preview,dark,preference?.locale,mobile]);
  return <div className={'shell '+(dark?'dark':'')}>
   <style>{dark?darkSkin:lightSkin}</style>
   <div className="workspace">
@@ -207,7 +207,7 @@ function App(){
     </div>
     <p role="status" hidden={!message}>{message}</p>
     {file&&<>
-     {preview&&previewSource&&<iframe title={text.preview} sandbox="allow-scripts" srcDoc={previewSource}/>}
+     {preview&&previewSource&&<iframe title={text.preview} sandbox="allow-scripts" style={mobile?{width:395,maxWidth:'100%',alignSelf:'center'}:undefined} srcDoc={previewSource}/>}
      <div hidden={preview} inert={busy?'':undefined} className={busy?'saving-editor':''} onPointerDownCapture={beginVisualAction} onFocusCapture={beginVisualAction} onBeforeInputCapture={beginCodeInput} onPasteCapture={beginCodeInput}>
       <NativeCodeValidation.Provider value={codeParsed}>
       <Editor key={file.namespace+'\\u0000'+path+'\\u0000'+preference?.locale} ref={editorRef} isMobile={mobile} appLocale={zh?'zh-CN':'en-US'} readonly={!file.canWrite}

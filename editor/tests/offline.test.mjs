@@ -23,6 +23,13 @@ test('preview escapes closing tags and rejects invalid nonce',()=>{
   assert.equal((document.match(/<\/script>/gi)||[]).length,2);
   assert.throws(()=>previewDocument('','',{},'bad'));
 });
+test('preview document carries explicit mobile selection without changing isolation',()=>{
+  for(const mobile of [true,false]){
+    const document=previewDocument('http://127.0.0.1:4189/company/app/editor-assets/preview.js','body{}',{type:'page'},'a'.repeat(32),'http://127.0.0.1:4189','/company/app/editor-assets/preview.js','window.ready=true;',{mobile});
+    assert.ok(document.includes(`data-mobile="${mobile}"`));
+    assert.match(document,/connect-src 'none'/);
+  }
+});
 test('visual reorder, removal and insertion never transfer hidden behavior by index',()=>{
   const original={id:'root',type:'page',body:[{id:'A',type:'form',api:'post:alpha'},{id:'B',type:'form',api:'post:beta'}]};
   const reordered=mergeVisual(original,{id:'root',type:'page',body:[{id:'B',type:'form'},{id:'A',type:'form'}]});

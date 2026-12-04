@@ -254,6 +254,19 @@ test('native undo redo survive the isolated preview round trip',async({page,requ
   await title(page,'P3 history change');
   await page.getByRole('button',{name:'Restricted offline preview',exact:true}).click();
   await expect(page.frameLocator('iframe').getByText('P3 history change',{exact:true})).toBeVisible();
+  for(const device of ['Mobile','Desktop','Mobile','Desktop']){
+    const mobile=device==='Mobile';
+    await page.getByRole('button',{name:device,exact:true}).click();
+    await expect(page.getByRole('button',{name:device,exact:true})).toHaveAttribute('aria-pressed','true');
+    const frame=page.frameLocator('iframe[title="Restricted offline preview"]');
+    await expect(frame.locator('#preview')).toHaveAttribute('data-mobile',String(mobile));
+    await expect(frame.getByText('P3 history change',{exact:true})).toBeVisible();
+    await expect.poll(()=>page.locator('iframe[title="Restricted offline preview"]').evaluate(node=>node.getBoundingClientRect().width)).toBe(mobile?395:1440);
+    const input=frame.locator('input[name="name"]');
+    await input.fill(device);
+    await expect(frame.getByText('Hello '+device,{exact:true})).toBeVisible();
+    await expect(frame.locator('iframe')).toHaveCount(0);
+  }
   await page.getByRole('button',{name:'Edit',exact:true}).click();
   await historyShortcut(page,'ControlOrMeta+z');
   await expect(page.getByRole('heading',{name:'P3 initial',exact:true})).toBeVisible();
