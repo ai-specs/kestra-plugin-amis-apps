@@ -370,6 +370,7 @@ try{
     const pending=page.waitForResponse(response=>response.request().method()==='GET'&&response.url()===relatedUrl);
     await related.click();const opened=await pending;assert.equal(opened.status(),200);const parent=await opened.json();
     assert.equal(parent.readonly,true);assert.equal(parent.canWrite,false);
+    await expect(page.locator('.ae-CodePanel.readonly-code textarea.inputarea')).toBeVisible();
     const sourceBefore=await readNativeCode(page);
     await page.locator('.ae-CodePanel textarea.inputarea').focus();await page.keyboard.type('not allowed');
     const sourceAfter=await readNativeCode(page);assert.equal(sourceAfter,sourceBefore);await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
