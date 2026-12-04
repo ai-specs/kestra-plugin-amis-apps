@@ -251,6 +251,12 @@ test('native component insertion and field properties persist after reload',asyn
 
 test('native undo redo survive the isolated preview round trip',async({page,request})=>{
   await open(page,request);
+  const stored=await (await request.get('/__test/state')).json();
+  const responsive=JSON.parse(stored.schema);
+  responsive.body.push({type:'select',name:'deviceChoice',label:'Device choice',options:['Alpha','Beta']},
+    {type:'tpl',tpl:'Desktop control',mobile:{tpl:'Mobile control'}});
+  await request.post('/__test/seed',{data:{schema:responsive}});
+  await page.reload();
   await title(page,'P3 history change');
   await page.getByRole('button',{name:'Restricted offline preview',exact:true}).click();
   await expect(page.frameLocator('iframe').getByText('P3 history change',{exact:true})).toBeVisible();
@@ -261,6 +267,10 @@ test('native undo redo survive the isolated preview round trip',async({page,requ
     const frame=page.frameLocator('iframe[title="Restricted offline preview"]');
     await expect(frame.locator('#preview')).toHaveAttribute('data-mobile',String(mobile));
     await expect(frame.getByText('P3 history change',{exact:true})).toBeVisible();
+    await expect(frame.getByText(device+' control',{exact:true})).toBeVisible();
+    const select=frame.locator('[data-amis-name="deviceChoice"] [role="combobox"]');
+    if(mobile)await expect(select).toHaveClass(/is-mobile/);
+    else await expect(select).not.toHaveClass(/is-mobile/);
     await expect.poll(()=>page.locator('iframe[title="Restricted offline preview"]').evaluate(node=>node.getBoundingClientRect().width)).toBe(mobile?395:1440);
     const input=frame.locator('input[name="name"]');
     await input.fill(device);
