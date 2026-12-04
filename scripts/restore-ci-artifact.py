@@ -10,7 +10,8 @@ import sys
 GENERATED_TREES = ('build/libs', 'build/reports', 'build/test-results', 'ui/reports', 'editor/reports', '.work/p3-browser-tests/artifact-stage', '.work/editor-experience/stage')
 GENERATED_FILES = ('.integration/host-provenance.json', '.integration/host-public-types.txt', '.integration/host-flow-validation.txt')
 # Uploaded diagnostics are validated as regular paths but are not packaging inputs.
-DIAGNOSTICS = ('ui/test-results', 'ui/test-results-preferences-red', 'ui/test-results-p1', 'ui/test-results-p2', '.work/gate-tests', '.work/host-evidence-tests')
+DIAGNOSTICS = ('ui/test-results', 'ui/test-results-preferences-red', 'ui/test-results-p1', 'ui/test-results-p2', '.work/gate-tests', '.work/host-evidence-tests', '.work/editor-experience/results')
+DIAGNOSTIC_FILES = ('.work/editor-experience/playwright.json', '.work/editor-experience/inputs.json')
 SOURCE_TREES = ('examples/p1', 'examples/p2', 'examples/p3')
 SOURCE_FILES = ('contracts/p1-cases.json', 'contracts/p2-cases.json', 'contracts/p3-cases.json')
 
@@ -27,14 +28,14 @@ def inside(name, roots):
 def inventory(directory):
     assert directory.is_dir() and not directory.is_symlink(), 'Artifact root must be a regular directory'
     files = {}
-    allowed = GENERATED_TREES + GENERATED_FILES + DIAGNOSTICS + SOURCE_TREES + SOURCE_FILES
+    allowed = GENERATED_TREES + GENERATED_FILES + DIAGNOSTICS + DIAGNOSTIC_FILES + SOURCE_TREES + SOURCE_FILES
     for path in directory.rglob('*'):
         name = path.relative_to(directory).as_posix()
         assert not path.is_symlink(), 'Symlink in artifact: ' + name
         assert path.resolve().is_relative_to(directory.resolve()), 'Artifact path escapes root'
         assert inside(name, allowed) or any(root.startswith(name + '/') for root in allowed), 'Unexpected artifact path: ' + name
         if path.is_file():
-            assert inside(name, GENERATED_TREES + DIAGNOSTICS + SOURCE_TREES) or name in GENERATED_FILES + SOURCE_FILES, 'Unexpected artifact file: ' + name
+            assert inside(name, GENERATED_TREES + DIAGNOSTICS + SOURCE_TREES) or name in GENERATED_FILES + SOURCE_FILES + DIAGNOSTIC_FILES, 'Unexpected artifact file: ' + name
             files[name] = path
         else:
             assert path.is_dir(), 'Non-regular artifact entry: ' + name

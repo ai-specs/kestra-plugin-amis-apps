@@ -12,6 +12,20 @@ spec.loader.exec_module(restore)
 
 
 class RestoreTest(unittest.TestCase):
+    def test_uploaded_experience_diagnostics_are_accepted_but_not_restored(self):
+        for name in restore.DIAGNOSTIC_FILES:
+            self.put(self.artifact, name, '{}')
+        self.put(self.artifact, '.work/editor-experience/results/case/screenshot.png', 'diagnostic')
+        result = restore.restore(self.target, self.artifact)
+        self.assertFalse((self.target / '.work/editor-experience/inputs.json').exists())
+        self.assertFalse(any(name in result['restored'] for name in restore.DIAGNOSTIC_FILES))
+        self.assertTrue((self.target / '.work/editor-experience/stage/evidence').is_file())
+
+    def test_unregistered_experience_diagnostic_file_is_rejected(self):
+        self.put(self.artifact, '.work/editor-experience/private.json', '{}')
+        with self.assertRaisesRegex(AssertionError, 'Unexpected artifact path'):
+            restore.restore(self.target, self.artifact)
+
     def test_p3_examples_are_verified_and_editor_reports_restored(self):
         for base in [self.target,self.artifact]:
             self.put(base,'examples/p3/home.json','{"type":"page"}')
