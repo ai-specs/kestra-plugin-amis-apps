@@ -6,6 +6,11 @@ const codeInput = '.ae-CodePanel textarea.inputarea';
 
 export async function openNativeCode(page) {
   const input = page.locator(codeInput);
+  const readonlyPanel = page.locator('.ae-CodePanel.readonly-code');
+  if (await readonlyPanel.count()) {
+    await expect(input).toBeVisible();
+    return input;
+  }
   if (!await input.isVisible()) await page.locator(codeTab).click();
   await expect(input).toBeVisible();
   return input;
