@@ -63,6 +63,61 @@ RBAC 提供统一权限策略，部署仓负责正式输入、Compose 和模式 
 schema 可以读取当前或父级文件，不另加文件级授权；编辑管理不继承此运行读取许可。
 
 
+## 访问 URL
+
+以下路径基于本机 Compose 默认入口 `http://127.0.0.1:8080`。实际访问域名、端口和
+协议由部署仓组合决定；路径本身保持不变。若 namespace 首段与上游 Kestra 保留路由冲突，
+以上游路由为准，AMIS 应用不得截获该路径。
+
+### 页面
+
+```text
+GET /{namespace}/{flowId}/pages/{pageId}
+```
+
+示例：
+
+```text
+http://127.0.0.1:8080/company.p1/p1-async/pages/home
+```
+
+### API
+
+```text
+POST /{namespace}/{flowId}/apis/{apiId}
+```
+
+示例：
+
+```text
+http://127.0.0.1:8080/company.p1/p1-async/apis/run
+```
+
+### 编辑器
+
+```text
+GET /{namespace}/{flowId}/editor
+```
+
+示例：
+
+```text
+http://127.0.0.1:8080/company.p1/p1-async/editor
+```
+
+编辑器内部还会使用：
+
+```text
+/{namespace}/{flowId}/editor-api/tree
+/{namespace}/{flowId}/editor-api/file
+/{namespace}/{flowId}/editor-api/directory
+/{namespace}/{flowId}/editor-api/related-file
+/{namespace}/{flowId}/editor-assets/...
+```
+
+这些内部路径不是独立部署入口，仍使用同一个 Flow 前缀和运行时授权。
+
+
 ## 编辑页面
 
 访问 `/{namespace}/{flowId}/editor`。编辑器显示该 Flow 声明的页面及 namespace 文件树，
