@@ -105,17 +105,7 @@ GET /{namespace}/{flowId}/editor
 http://127.0.0.1:8080/company.p1/p1-async/editor
 ```
 
-编辑器内部还会使用：
-
-```text
-/{namespace}/{flowId}/editor-api/tree
-/{namespace}/{flowId}/editor-api/file
-/{namespace}/{flowId}/editor-api/directory
-/{namespace}/{flowId}/editor-api/related-file
-/{namespace}/{flowId}/editor-assets/...
-```
-
-这些内部路径不是独立部署入口，仍使用同一个 Flow 前缀和运行时授权。
+编辑器内部请求由页面自动发起，不属于用户手工访问入口，也不在 README 中展开。
 
 
 ## 编辑页面
