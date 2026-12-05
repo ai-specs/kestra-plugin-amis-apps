@@ -118,6 +118,12 @@ test('native component panel canvas and property panel are usable',async({page,r
   await expect(page.locator('[role="tree"] > [role="treeitem"]')).toHaveCount(1);
   await expect(page.getByRole('treeitem',{name:'company.team',exact:true})).toHaveAttribute('aria-level','1');
   await expect(page.getByRole('treeitem',{name:'/page.json',exact:true}).locator('[data-file-type=json]')).toBeVisible();
+  await page.getByRole('treeitem',{name:'/page.json',exact:true}).hover();
+  const openPageUrl=page.getByRole('link',{name:'Open page URL',exact:true});
+  await expect(openPageUrl).toBeVisible();
+  const [pagePopup]=await Promise.all([page.waitForEvent('popup'),openPageUrl.click()]);
+  await expect(pagePopup).toHaveURL('/company.team/app/pages/home');
+  await pagePopup.close();
   await page.getByRole('searchbox',{name:'Filter files',exact:true}).fill('page.json');
   await expect(page.getByRole('treeitem',{name:'/page.json',exact:true})).toBeVisible();
   await expect(page.getByRole('treeitem',{name:'▸ /nested',exact:true})).toHaveCount(0);

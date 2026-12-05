@@ -132,14 +132,19 @@ function App(){
  const projected=useMemo(()=>{if(nativeCode.current)return visualCache.current?.value??JSON.parse(file?.baseline??'{}');const next=visualCache.current?.draft===draft?visualCache.current.value:value??null;if(next)visualCache.current={draft,value:next};return next;},[draft,file]);
  const dark=preview&&preference?.resolvedTheme!=='light';
  useEffect(()=>setNativeEditorTheme(false),[]);
- function renderFiles(entries,level=2){return entries.map(entry=><div key={entry.path} role="none">
+ function renderFiles(entries,level=2){return entries.map(entry=>{
+  const page=entry.directory?null:boot.pages.find(item=>item.path===entry.path);
+  return <div key={entry.path} role="none" className={'file-row'+(page?' has-url':'')}>
   <button disabled={busy||documentPending} role="treeitem" aria-label={(entry.directory?'▸ ':'')+entry.path} aria-level={level} aria-selected={!entry.directory?file?.namespace===ns&&path===entry.path:undefined} aria-expanded={entry.directory?(Boolean(fileFilter)||expanded.has(entry.path)):undefined} style={{paddingLeft:12+(level-1)*16}} title={entry.path} onClick={()=>entry.directory?expand(entry):open(entry.path)}>
    <span aria-hidden="true" className="file-chevron">{entry.directory?(expanded.has(entry.path)||fileFilter?'⌄':'›'):''}</span>
    <svg viewBox="0 0 24 24" aria-hidden="true" data-file-type={entry.directory?'folder':'json'}><path fill="currentColor" d={entry.directory?'M10 4H2v16h20V6H12l-2-2Z':'M5 3H9V5H7V10L5 12L7 14V19H9V21H5V15L2 12L5 9V3M19 3V9L22 12L19 15V21H15V19H17V14L19 12L17 10V5H15V3H19Z'}/></svg>
    <span className="file-name">{entry.path.split('/').filter(Boolean).at(-1)}</span>
   </button>
+  {page&&<a className="file-url-action" href={page.url} target="_blank" rel="noopener noreferrer" aria-label={zh?'打开页面 URL':'Open page URL'} title={zh?'打开页面 URL':'Open page URL'}>
+   <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14 3h7v7h-2V6.4l-8.3 8.3-1.4-1.4L17.6 5H14V3ZM5 5h5v2H6v11h11v-4h2v6H5V5Z"/></svg>
+  </a>}
   {entry.directory&&(fileFilter||expanded.has(entry.path))&&<div role="group">{renderFiles(entry.children,level+1)}</div>}
- </div>);}
+ </div>;});}
  useEffect(()=>{if(!preview)return;setPreviewSource('');let alive=true;const base=`/${boot.namespace}/${boot.flowId}/editor-assets/`;Promise.all([fetch(base+'preview.js',{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview unavailable');return response.text();}),fetch(base+(dark?'preview-dark.css':'preview.css'),{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview styles unavailable');return response.text();})]).then(([script,css])=>{if(alive)setPreviewSource(previewDocument(new URL(base+'preview.js',location.origin).href,css,JSON.parse(draft),crypto.randomUUID().replaceAll('-',''),location.origin,base+'preview.js',script,{theme:dark?'dark':'light',locale:preference?.locale,mobile}));}).catch(error=>{if(alive)setMessage(error.message);});return()=>{alive=false;};},[preview,dark,preference?.locale,mobile]);
  return <div className={'shell '+(dark?'dark':'')}>
   <style>{dark?darkSkin:lightSkin}</style>
