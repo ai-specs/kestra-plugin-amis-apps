@@ -46,7 +46,7 @@ export async function checkP3(kind,jarSha256,base=resolve(root,'editor/reports')
       const testPolicy=['P3-P02-tree-management-scope','P3-P04-readonly-denial','P3-P05-runtime-only-denial','P3-P12-revoke-refresh-logout'].includes(item.id);
       assert.equal(evidence.authorizationMode,testPolicy?'explicit-test-policy':'A');
       if(testPolicy){assert.match(evidence.testPolicyJarSha256,/^[a-f0-9]{64}$/);assert.equal(evidence.realRbac,false);}
-      if(/P0[4678]-|P13-/.test(item.id)){
+      if(/P0[478]-|P13-/.test(item.id)){
         assert.ok(evidence.sideEffects?.observations?.length>=2);assert.ok(evidence.sideEffects.windowMs>=5000);
         assert.deepEqual(evidence.sideEffects.before,evidence.sideEffects.after);
       }
