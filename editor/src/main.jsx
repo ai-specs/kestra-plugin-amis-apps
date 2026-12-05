@@ -20,7 +20,6 @@ import {visualSchema as offlineSchema,previewDocument,mergeVisual,prepareVisual}
 import {requestGeneration} from './request-generation.mjs';
 import {visualDraft,saveEnabled,hasDraftChanges} from './draft-state.mjs';
 import {fileTree} from './file-tree.mjs';
-import {relatedResources} from './related-resources.mjs';
 import {PageCodePlugin,excludeGenericCode,NativeCodeValidation} from './page-code.jsx';
 import {nativeShortcuts} from './shortcuts.mjs';
 import {i18n} from './i18n-adapter.mjs';
@@ -50,12 +49,6 @@ function App(){
  useEffect(()=>{const adapter=createPreferenceAdapter(descriptor,{storage:localStorage,events:window,media:matchMedia(descriptor.theme.mediaQuery),onChange:setPreference,onError:error=>setMessage(error.message)});preferences.current=adapter;return()=>{preferences.current=null;adapter.dispose();};},[]);
  const ns=boot.namespace;
  const [tree,setTree]=useState([]),[path,setPath]=useState(''),[file,setFile]=useState(null),[draft,setDraft]=useState(''),[preview,setPreview]=useState(false),[message,setMessage]=useState(''),[busy,setBusy]=useState(false);
- const [source,setSource]=useState(null),[filesHeight,setFilesHeight]=useState(75);
- const sidebar=useRef(null);
- const relatedResult=useMemo(()=>{try{return {entries:relatedResources(ns,source?.text||''),error:false};}catch{return {entries:[],error:true};}},[ns,source]);
- const related=relatedResult.entries;
- useEffect(()=>{if(file?.namespace===ns&&!file.readonly)setSource({path:file.path,text:file.text});},[file,ns]);
- function resizeFiles(event){const bounds=sidebar.current.getBoundingClientRect();setFilesHeight(Math.max(20,Math.min(80,100*(event.clientY-bounds.top)/bounds.height)));}
  const dirty=hasDraftChanges(file,draft);
  const opening=useRef(requestGeneration()),listing=useRef(requestGeneration());
  const editorRef=useRef(null);
@@ -130,7 +123,7 @@ function App(){
  useEffect(()=>{const report=event=>{if(event.source===document.querySelector("iframe")?.contentWindow&&event.data?.type==="amis-preview-error")setMessage(event.data.message);};window.addEventListener("message",report);return()=>window.removeEventListener("message",report);},[]);
  useEffect(()=>{const request=listing.current.next();setTree([]);setExpanded(new Set());api('tree',ns,'/',{signal:request.signal}).then(value=>{if(request.current())setTree(value);}).catch(error=>{if(request.current())setMessage(error.message);});return()=>listing.current.invalidate();},[ns]);
  useEffect(()=>{const guard=event=>{if(dirty){event.preventDefault();event.returnValue='';}};window.addEventListener('beforeunload',guard);return()=>window.removeEventListener('beforeunload',guard);},[dirty]);
- async function open(target,relatedNamespace){if(file&&!allowDocumentAction()||busy)return;const request=opening.current.next();setBusy(true);try{if(relatedNamespace&&(!source||!related.some(entry=>entry.namespace===relatedNamespace&&entry.paths.includes(target))))throw Error('Invalid related resource');const kind=relatedNamespace?'related-file?sourcePath='+encodeURIComponent(source.path):'file';const value=await api(kind,relatedNamespace||ns,target,{signal:request.signal});if(!request.current())return;if(value.namespace!==(relatedNamespace||ns)||value.path!==target||relatedNamespace&&(value.readonly!==true||value.canWrite!==false))throw Error('Editor response target mismatch');let normalized=value.text;try{normalized=JSON.stringify(prepareVisual(JSON.parse(value.text)),null,2);}catch{setMessage(text.invalid);}releaseRetainedCode();nativeCode.current=false;nativeDraft.current=null;setCodePending(false);visualCache.current=null;setFile({...value,baseline:normalized});setDraft(normalized);setPath(target);setMessage('');}catch(error){if(request.current())setMessage(error.message);}finally{if(request.current())setBusy(false);}}
+ async function open(target){if(file&&!allowDocumentAction()||busy)return;const request=opening.current.next();setBusy(true);try{const value=await api('file',ns,target,{signal:request.signal});if(!request.current())return;if(value.namespace!==ns||value.path!==target)throw Error('Editor response target mismatch');let normalized=value.text;try{normalized=JSON.stringify(prepareVisual(JSON.parse(value.text)),null,2);}catch{setMessage(text.invalid);}releaseRetainedCode();nativeCode.current=false;nativeDraft.current=null;setCodePending(false);visualCache.current=null;setFile({...value,baseline:normalized});setDraft(normalized);setPath(target);setMessage('');}catch(error){if(request.current())setMessage(error.message);}finally{if(request.current())setBusy(false);}}
  useEffect(()=>{if(preference&&!firstPageOpened.current&&boot.pages.length){firstPageOpened.current=true;void open(boot.pages[0].path);}},[preference]);
  async function save(){let submitted=draft;if(busy||!file?.canWrite||[...document.querySelectorAll('[role="dialog"]')].some(node=>node.getClientRects().length))return;const request=opening.current.next();setBusy(true);try{const value=JSON.parse(draft);if(value?.type!=='page')throw Error(text.root);const nativeValue=editorRef.current?.store?.valueWithoutHiddenProps;if(nativeCode.current&&!codePending&&nativeValue?.type==='page'){const serialized=JSON.stringify(nativeValue,null,2);if(!hasDraftChanges({text:draft},serialized)){submitted=serialized;setDraft(submitted);visualCache.current={draft:submitted,value:nativeValue};}}const saved=await api('file',ns,path,{signal:request.signal,method:'PUT',headers:{'Content-Type':'application/json','X-CSRF-TOKEN':csrf,'If-Match':file.etag},body:submitted});if(!request.current())return;if(saved.namespace!==ns||saved.path!==path)throw Error('Editor save target mismatch');releaseRetainedCode();nativeCode.current=false;nativeDraft.current=null;setCodePending(false);visualCache.current=null;setFile(saved);setDraft(JSON.stringify(prepareVisual(JSON.parse(saved.text)),null,2));setMessage(text.saved);}catch(error){if(request.current()){retainNativeCode(submitted);setDraft(submitted);setMessage(error.message);}}finally{if(request.current())setBusy(false);}}
  let value;try{value=JSON.parse(draft);}catch{}
@@ -147,37 +140,16 @@ function App(){
   </button>
   {entry.directory&&(fileFilter||expanded.has(entry.path))&&<div role="group">{renderFiles(entry.children,level+1)}</div>}
  </div>);}
- function renderRelated(entries,namespace,level=2){return entries.map(entry=><div key={entry.path} role="none">
-  <div role={entry.directory?'treeitem':'none'} aria-label={entry.directory?namespace+entry.path:undefined} aria-level={entry.directory?level:undefined} aria-expanded={entry.directory?true:undefined} style={entry.directory?{display:'block',padding:0}:undefined}>
-   {entry.directory?<div className="file-root" style={{display:'flex',alignItems:'center',gap:6,paddingLeft:12+(level-1)*16,minHeight:30}}>
-    <span aria-hidden="true" className="file-chevron">⌄</span>
-    <svg viewBox="0 0 24 24" aria-hidden="true" data-file-type="folder"><path fill="currentColor" d="M10 4H2v16h20V6H12l-2-2Z"/></svg>
-    <span className="file-name">{entry.path.split('/').at(-1)}</span>
-   </div>:<button role="treeitem" aria-label={namespace+entry.path} aria-level={level} aria-selected={Boolean(file?.readonly&&file.namespace===namespace&&path===entry.path)} disabled={busy||documentPending} style={{paddingLeft:12+(level-1)*16}} title={entry.path} onClick={()=>open(entry.path,namespace)}>
-    <span aria-hidden="true" className="file-chevron"/>
-    <svg viewBox="0 0 24 24" aria-hidden="true" data-file-type="json"><path fill="currentColor" d="M5 3H9V5H7V10L5 12L7 14V19H9V21H5V15L2 12L5 9V3M19 3V9L22 12L19 15V21H15V19H17V14L19 12L17 10V5H15V3H19Z"/></svg>
-    <span className="file-name">{entry.path.split('/').at(-1)}</span>
-   </button>}
-   {entry.directory&&<div role="group">{renderRelated(entry.children,namespace,level+1)}</div>}
-  </div>
- </div>);}
  useEffect(()=>{if(!preview)return;setPreviewSource('');let alive=true;const base=`/${boot.namespace}/${boot.flowId}/editor-assets/`;Promise.all([fetch(base+'preview.js',{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview unavailable');return response.text();}),fetch(base+(dark?'preview-dark.css':'preview.css'),{redirect:'error'}).then(response=>{if(!response.ok)throw Error('Preview styles unavailable');return response.text();})]).then(([script,css])=>{if(alive)setPreviewSource(previewDocument(new URL(base+'preview.js',location.origin).href,css,JSON.parse(draft),crypto.randomUUID().replaceAll('-',''),location.origin,base+'preview.js',script,{theme:dark?'dark':'light',locale:preference?.locale,mobile}));}).catch(error=>{if(alive)setMessage(error.message);});return()=>{alive=false;};},[preview,dark,preference?.locale,mobile]);
  return <div className={'shell '+(dark?'dark':'')}>
   <style>{dark?darkSkin:lightSkin}</style>
   <div className="workspace">
-   <aside hidden={!filesOpen} ref={sidebar}>
-    <section className="files-section" style={{flexBasis:filesHeight+'%'}}>
+   <aside hidden={!filesOpen}>
     <div className="file-tools"><input type="search" aria-label={zh?'筛选文件':'Filter files'} placeholder={zh?'筛选文件':'Filter files'} value={fileFilter} onChange={event=>setFileFilter(event.target.value)}/></div>
     <div role="tree" aria-label={text.files}>
      <button role="treeitem" aria-level={1} aria-expanded={rootOpen} aria-label={ns} className="file-root" onClick={()=>setRootOpen(!rootOpen)}><span aria-hidden="true" className="file-chevron">{rootOpen?'⌄':'›'}</span>{ns}</button>
      {rootOpen&&<div role="group">{renderFiles(fileTree(tree,fileFilter))}</div>}
     </div>
-    </section>
-    <div role="separator" tabIndex={0} aria-label={zh?'调整文件与关联资源高度':'Resize files and related resources'} aria-orientation="horizontal" aria-valuemin={20} aria-valuemax={80} aria-valuenow={filesHeight} onPointerDown={event=>{event.currentTarget.setPointerCapture(event.pointerId);resizeFiles(event);}} onPointerMove={event=>{if(event.currentTarget.hasPointerCapture(event.pointerId))resizeFiles(event);}} onPointerUp={event=>event.currentTarget.releasePointerCapture(event.pointerId)} onKeyDown={event=>{const amount={ArrowUp:-5,ArrowDown:5,Home:20-filesHeight,End:80-filesHeight}[event.key];if(amount!==undefined){event.preventDefault();setFilesHeight(previous=>Math.max(20,Math.min(80,previous+amount)));}}}/>
-    <section className="related-section">
-     <h2>{zh?'关联资源':'Related resources'}</h2>
-     {relatedResult.error?<p role="alert">{zh?'关联引用超过限制':'Related references exceed the limit'}</p>:related.length?<div role="tree" aria-label={zh?'关联资源':'Related resources'}>{related.map(entry=><div key={entry.namespace} role="treeitem" aria-label={entry.namespace} aria-level={1} aria-expanded="true" style={{display:'block',padding:0}}>{entry.namespace}<div role="group">{renderRelated(entry.tree,entry.namespace)}</div></div>)}</div>:null}
-    </section>
    </aside>
    <main aria-label={text.title}>
     <div className="toolbar">
@@ -185,7 +157,7 @@ function App(){
      <button className="files-toggle" aria-expanded={filesOpen} onClick={()=>setFilesOpen(!filesOpen)}><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M10 4H2v16h20V6H12l-2-2m10 14H4V6h5.17l2 2H20v10Z"/></svg>{text.files}</button>
      <strong title={(file?.namespace||ns)+path}>{file?.namespace||ns}{path}{dirty?' *':''}</strong>
      {file?.readonly&&<span>{text.readonly}</span>}
-     <ToolButton label={text.reload} icon="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 8 8h-2a6 6 0 1 1-6-6c1.66 0 3.14.69 4.22 1.78L13 11h8V3l-3.35 3.35Z" disabled={busy||documentPending} onClick={()=>open(path||boot.pages[0]?.path,file?.readonly?file.namespace:undefined)}/>
+     <ToolButton label={text.reload} icon="M17.65 6.35A7.95 7.95 0 0 0 12 4a8 8 0 1 0 8 8h-2a6 6 0 1 1-6-6c1.66 0 3.14.69 4.22 1.78L13 11h8V3l-3.35 3.35Z" disabled={busy||documentPending} onClick={()=>open(path||boot.pages[0]?.path)}/>
      </div>
      <div className="device-toggle" role="group" aria-label={zh?'画布设备':'Canvas device'}>
       <ToolButton label={zh?'桌面':'Desktop'} icon="M2 3h20v14h-8v2h4v2H6v-2h4v-2H2V3m2 2v10h16V5H4Z" disabled={busy||!file} aria-pressed={!mobile} onClick={()=>setMobile(false)}/>

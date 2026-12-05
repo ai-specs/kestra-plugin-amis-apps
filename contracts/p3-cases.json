@@ -13,7 +13,7 @@
     "P3-T09-invalid-root",
     "P3-T10-conflict-preserves-draft",
     "P3-T11-save-failure",
-    "P3-T12-parent-readonly",
+    "P3-T12-related-resources-removed",
     "P3-T13-no-external-network",
     "P3-T14-runtime-assets-separated",
     "P3-T15-theme-locale-width-focus"
@@ -24,7 +24,7 @@
     "P3-P03-save-render-readback",
     "P3-P04-readonly-denial",
     "P3-P05-runtime-only-denial",
-    "P3-P06-parent-write-denial",
+    "P3-P06-parent-access-denial",
     "P3-P07-target-substitution-denial",
     "P3-P08-csrf-denial",
     "P3-P09-same-version-two-sessions",

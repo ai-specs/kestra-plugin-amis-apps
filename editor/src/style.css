@@ -79,13 +79,7 @@ html,body,#editor-root{height:100%;margin:0;font-family:Inter,Arial,sans-serif}
 .preview-device .ae-Preview-inner>iframe{display:block;width:100%;height:100%;border:0}
 .saving-editor{pointer-events:none;opacity:.75}
 .readonly-panel{order:-1;width:300px;min-width:240px;flex-shrink:0}
-.workspace>aside{display:flex;flex-direction:column;overflow:hidden;min-height:0}
-.files-section,.related-section{min-height:0;overflow:auto;flex-shrink:1}
-.related-section{flex:1}
-.related-section h2{font-size:12px;margin:10px 0}
-.related-section p{font-size:12px}
-.workspace>aside [role=separator]{height:8px;flex-shrink:0;cursor:row-resize;touch-action:none;border-top:1px solid #8885;border-bottom:1px solid #8885;margin:6px 0}
-.workspace>aside [role=separator]:focus-visible{outline:2px solid #8b5cf6}
+.workspace>aside{overflow:auto;min-height:0}
 .readonly-code{height:100%;display:flex;flex-direction:column;min-height:0}
 .readonly-code>.amis-code-editor{flex:1;min-height:0}
 .shell.dark .ae-Preview,.shell.dark .ae-Preview-body,.shell.dark .ae-Preview-inner,.shell.dark .ae-Header-Right-Container,.shell.dark .ae-RendererPanel,.shell.dark .ae-RendererPanel-content,.shell.dark .ae-RendererList-item,.shell.dark .ae-Outline{background:var(--body-bg);color:var(--text-color)}

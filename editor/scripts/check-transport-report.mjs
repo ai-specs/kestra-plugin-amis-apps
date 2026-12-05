@@ -9,36 +9,11 @@ export function checkSemantics(id,evidence,matrix){
   assert.equal(evidence.requests.filter(item=>/^https?:/.test(item.url)&&new URL(item.url).origin!=='http://127.0.0.1:4190').length,0,id+' external requests');
   for(const error of evidence.errors){const status=id==='P3-T10-conflict-preserves-draft'?412:id==='P3-T11-save-failure'?503:null;assert.ok(status&&error.kind==='console'&&error.location?.url==='http://127.0.0.1:4190/company.team/app/editor-api/file?namespace=company.team&path=%2Fpage.json'&&error.message.startsWith(`Failed to load resource: the server responded with a status of ${status} (`),id+' unexpected browser error');}
   const writes=evidence.state.inventory.filter(item=>item.method==='PUT');
-  if(id==='P3-T12-parent-readonly'){
-    const readonly=evidence.observation.readonly;
-    assert.ok(readonly,'readonly keyboard and storage evidence required');
-    const discovery=readonly.discovery;
-    assert.ok(discovery,'saved reference discovery and click evidence required');
-    assert.deepEqual(discovery.beforeClick.relatedReads,[]);
-    assert.equal(discovery.beforeClick.inventory.filter(item=>item.url.includes('/related-file')).length,0,'no target prefetch');
-    assert.equal(discovery.forgedStatus,403);
-    assert.equal(discovery.siblingStatus,403);
-    assert.deepEqual(discovery.rejected.relatedReads,[]);
-    assert.equal(discovery.rejected.schema,discovery.beforeClick.schema);
-    assert.equal(discovery.rejected.version,discovery.beforeClick.version);
-    assert.deepEqual(discovery.rejected.files,discovery.beforeClick.files);
-    assert.deepEqual(discovery.afterClick.relatedReads,[{namespace:'company',path:'/page.json',sourcePath:'/page.json'}]);
+  if(id==='P3-T12-related-resources-removed'){
+    assert.equal(evidence.observation.readonly,undefined,'related readonly evidence must not exist');
+    assert.equal(evidence.requests.filter(item=>item.url.includes('/related-file')).length,0,'related-file requests must not exist');
     assert.equal(writes.length,0);
-    assert.notEqual(readonly.attemptedText,readonly.before);
-    assert.equal(JSON.parse(readonly.attemptedText).title,'P3 changed field');
-    assert.equal(JSON.parse(readonly.before).title,'Parent original');
-    assert.equal(readonly.after,readonly.before);
-    assert.equal(evidence.observation.draft,readonly.before);
-    assert.equal(readonly.saveDisabled,true);
-    assert.equal(readonly.parentBefore.namespace,'company');
-    assert.equal(readonly.parentBefore.path,'/page.json');
-    assert.equal(readonly.parentBefore.canWrite,false);
-    assert.equal(readonly.parentBefore.readonly,true);
-    const related=evidence.requests.filter(item=>item.method==='GET'&&new URL(item.url).pathname.endsWith('/editor-api/related-file'));
-    assert.ok(related.some(item=>{const query=new URL(item.url).searchParams;return query.get('sourcePath')==='/page.json'&&query.get('namespace')==='company'&&query.get('path')==='/page.json';}),'browser must click the saved reference');
-    for(const item of evidence.state.inventory){const url=new URL(item.url,'http://127.0.0.1:4190');if(/\/editor-api\/(tree|file|directory)$/.test(url.pathname))assert.equal(url.searchParams.get('namespace'),'company.team','ordinary endpoints stay in current namespace');}
-    assert.equal(JSON.parse(readonly.parentBefore.text).title,'Parent original');
-    assert.deepEqual(readonly.parentAfter,readonly.parentBefore);
+    for(const item of evidence.state.inventory){const url=new URL(item.url,'http://127.0.0.1:4190');if(/\/editor-api\/(tree|file)$/.test(url.pathname))assert.equal(url.searchParams.get('namespace'),'company.team','ordinary endpoints stay in current namespace');}
   }
   if(id==='P3-T08-invalid-json'){
     assert.equal(writes.length,0,'invalid native Code must not issue PUT');

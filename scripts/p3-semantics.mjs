@@ -8,18 +8,6 @@ export function checkProductionCase(value){
   assert.ok(value.identity?.signedProjection);assert.equal(value.identity.subject,value.identity.signedProjection.subject);
   assert.match(value.identity.privateProofSha256,/^[a-f0-9]{64}$/);
   const id=value.caseId;
-  const creationDenials={
-    'P3-P04-readonly-denial':['creationPermissionDenied'],
-    'P3-P06-parent-write-denial':['creationParentDenied'],
-    'P3-P08-csrf-denial':['creationMissingCsrf','creationInvalidCsrf']
-  }[id]||[];
-  for(const key of creationDenials){
-    const denied=value[key];assert.ok(denied,'Missing POST creation denial: '+key);
-    assert.deepEqual(denied.responses.map(row=>[row.method,row.kind,row.status]),[['POST','file',403],['POST','directory',403]]);
-    assert.ok(denied.sideEffects.windowMs>=5000);assert.deepEqual(denied.sideEffects.before,denied.sideEffects.after);
-    assert.ok(denied.sideEffects.observations.length>=2);
-    for(const row of denied.sideEffects.observations)assert.deepEqual(row.sources,denied.sideEffects.before);
-  }
   assert.ok(known.includes(id),'Unknown production case ID');
   const signed=value.identity.signedProjection;
   assert.equal(value.identity.issuer,signed.issuer);assert.deepEqual(value.identity.audience,signed.audience);
@@ -40,36 +28,17 @@ export function checkProductionCase(value){
     assert.ok(listing>=0&&enumeration>listing);
   }
   if(id==='P3-P03-save-render-readback'){
-    assert.deepEqual(value.created.map(row=>[row.kind,row.status,row.duplicateStatus]),[['file',201,409],['directory',201,409]]);
-    assert.match(value.created[0].readbackSha256,/^[a-f0-9]{64}$/);assert.equal(value.created[1].treeVisible,true);
+    assert.deepEqual(value.removedCreateApis.map(row=>[row.method,row.kind,row.status]),[['POST','file',404],['POST','directory',404]]);
     const response=value.responses.find(item=>item.status===200&&item.method==='PUT');assert.ok(response);
     assert.equal(hash(value.savedBytes.text),value.savedBytes.sha256);assert.equal(response.body.sha256,value.savedBytes.sha256);
     assert.equal(JSON.parse(value.savedBytes.text).title,value.renderedTitle);
   }
-  if(id==='P3-P06-parent-write-denial'){
-    assert.deepEqual(Object.fromEntries(['directRead','parentTree','unreferenced','relatedRead','readonlyCodeUnchanged'].map(key=>[key,value.parentBoundary?.[key]])),
-      {directRead:403,parentTree:403,unreferenced:403,relatedRead:200,readonlyCodeUnchanged:true});
-    assert(value.parentBoundary.sourcePath&&value.parentBoundary.targetPath);
-    assert.equal(hash(value.parentBoundary.sourceDocument.text),value.parentBoundary.sourceDocument.sha256);
-    assert.equal(JSON.parse(value.parentBoundary.sourceDocument.text).definitions.editorParent.$ref,'nsfile://'+value.parentBoundary.targetPath);
-    assert.equal(value.parentBoundary.readonlyCodeBefore,value.parentBoundary.readonlyCodeAfter);
-    assert.ok([403,404,405].includes(value.relatedWriteStatus));
-    const denied=value.relatedWriteDenied;assert.ok(denied);
-    assert.deepEqual(denied.responses.map(row=>[row.method,row.status]),[['PUT',value.relatedWriteStatus]]);
-    assert.ok(denied.sideEffects.windowMs>=5000);assert.deepEqual(denied.sideEffects.before,denied.sideEffects.after);
-    assert.ok(denied.sideEffects.observations.length>=2);
-    for(const row of denied.sideEffects.observations)assert.deepEqual(row.sources,denied.sideEffects.before);
+  if(id==='P3-P06-parent-access-denial'){
+    assert.deepEqual(value.parentBoundary,{directRead:403,parentTree:403,relatedResourcesVisible:false});
   }
-  if(id==='P3-P04-readonly-denial'){
-    const denied=value.relatedPermissionDenied;assert.ok(denied);
-    assert.deepEqual(denied.responses.map(row=>[row.method,row.status]),[['GET',403]]);
-    assert.ok(denied.sideEffects.windowMs>=5000);assert.deepEqual(denied.sideEffects.before,denied.sideEffects.after);
-    assert.ok(denied.sideEffects.observations.length>=2);
-    for(const row of denied.sideEffects.observations)assert.deepEqual(row.sources,denied.sideEffects.before);
-  }
-  if(/P0[4678]-|P13-/.test(id)){
+  if(/P0[478]-|P13-/.test(id)){
     const expected={
-      'P3-P04-readonly-denial':[403],'P3-P06-parent-write-denial':[403],
+      'P3-P04-readonly-denial':[403],
       'P3-P07-target-substitution-denial':[403,400],'P3-P08-csrf-denial':[403,403],
       'P3-P13-invalid-save-no-effects':[400,400,400,428,400]
     }[id];

@@ -31,7 +31,6 @@ process.on('SIGTERM',()=>{
 const namespace='company.p3.team',flowId='editor-app',filePath='/pages/home.json';
 const editorPath=`/${namespace}/${flowId}/editor`;
 const fileUrl=(ns=namespace,path=filePath)=>`${options.baseUrl}/${namespace}/${flowId}/editor-api/file?${new URLSearchParams({namespace:ns,path})}`;
-const relatedFileUrl=(targetNamespace='company.p3',path=filePath)=>`${options.baseUrl}/${namespace}/${flowId}/editor-api/related-file?${new URLSearchParams({sourcePath:filePath,namespace:targetNamespace,path})}`;
 const original={...JSON.parse(await readFile(resolve(root,'examples/p3/home.json'))),title:'P3 production initial',
   definitions:{editorParent:{$ref:'nsfile://'+filePath}}};
 const compose=args=>execFileSync('docker',['compose','-p',options.project,'-f',options.composePath,...args],{encoding:'utf8',maxBuffer:32*1024*1024});
@@ -206,19 +205,6 @@ async function deniedEffects(operation){
   return {responses,sideEffects:{before,after:observations.at(-1).sources,observations,windowMs:observations.at(-1).elapsedMs,
     coverage:{database:'six-full-business-tables-and-queue-content-offset',storage:'whole-test-volume-hashes',queue:'all-except-exact-identity-free-vnode-coordination'}}};
 }
-async function deniedCreation(targetNamespace,token){
-  return deniedEffects(async()=>{
-    const responses=[];
-    for(const kind of ['file','directory']){
-      const path=kind==='file'?'/denied-create.json':'/denied-folder';
-      const url=`${options.baseUrl}/${namespace}/${flowId}/editor-api/${kind}?`+new URLSearchParams({namespace:targetNamespace,path});
-      const response=await page.request.post(url,{headers:{'Content-Type':'application/json',...(token?{'X-CSRF-TOKEN':token}:{})},data:JSON.stringify({type:'page',body:[]})});
-      assert.equal(response.status(),403);
-      responses.push({method:'POST',kind,targetNamespace,path,status:response.status()});
-    }
-    return responses;
-  });
-}
 async function run(id,operation){
   if(stopping||options.caseIds&&!options.caseIds.includes(id))return;
   const evidence={runId:options.runId,caseId:id,authorizationMode:'A',realRbac:false,identity,requests:[],responses:[]};
@@ -323,23 +309,15 @@ try{
     await page.getByRole('button',{name:'Files',exact:true}).click();
     await expect(page.getByRole('button',{name:'New file',exact:true})).toHaveCount(0);
     await expect(page.getByRole('button',{name:'New folder',exact:true})).toHaveCount(0);
-    const created=[];
-    for(const [kind,target] of [['file','/created-page.json'],['directory','/created-folder']]){
-      const response=await page.request.post(`${options.baseUrl}/${namespace}/${flowId}/editor-api/${kind}?`+new URLSearchParams({namespace,path:target}),{headers:{'Content-Type':'application/json','X-CSRF-TOKEN':await csrf()},data:JSON.stringify({type:'page',body:[]})});
-      assert.equal(response.status(),201);
-      await page.reload();await page.getByRole('button',{name:'Files',exact:true}).click();
-      await expect(page.getByRole('treeitem',{name:(kind==='directory'?'▸ ':'')+target,exact:true})).toBeVisible();
-      if(kind==='file'){
-        const read=await page.request.get(fileUrl(namespace,target));assert.equal(read.status(),200);
-        const actual=await read.json();assert.equal(JSON.parse(actual.text).type,'page');
-        const native=await page.request.get(options.baseUrl+`/api/v1/main/namespaces/${namespace}/files?`+new URLSearchParams({path:target}));
-        assert.equal(native.status(),200);assert.equal(sha256(await native.body()),actual.sha256);
-        created.push({kind,path:target,status:201,readbackSha256:actual.sha256,transport:'authenticated-http-api'});
-      }else created.push({kind,path:target,status:201,treeVisible:true,transport:'authenticated-http-api'});
-      const duplicate=await page.request.post(`${options.baseUrl}/${namespace}/${flowId}/editor-api/${kind}?`+new URLSearchParams({namespace,path:target}),{headers:{'Content-Type':'application/json','X-CSRF-TOKEN':await csrf()},data:JSON.stringify({type:'page',body:[]})});
-      assert.equal(duplicate.status(),409);created.at(-1).duplicateStatus=409;
+    await expect(page.getByRole('tree',{name:'Related resources',exact:true})).toHaveCount(0);
+    const removed=[];
+    for(const kind of ['file','directory']){
+      const target=kind==='file'?'/removed-create.json':'/removed-folder';
+      const response=await page.request.post(`${options.baseUrl}/${namespace}/${flowId}/editor-api/${kind}?`+new URLSearchParams({namespace,path:target}),{headers:{'Content-Type':'application/json'},data:JSON.stringify({type:'page',body:[]})});
+      assert.equal(response.status(),404);
+      removed.push({method:'POST',kind,path:target,status:response.status()});
     }
-    evidence.created=created;
+    evidence.removedCreateApis=removed;
   });
   await run('P3-P08-csrf-denial',async evidence=>{
     await page.goto(options.baseUrl+editorPath);
@@ -353,41 +331,15 @@ try{
       return results;
     });
     Object.assign(evidence,observed);evidence.identity=identity;
-    evidence.creationMissingCsrf=await deniedCreation(namespace,null);
-    evidence.creationInvalidCsrf=await deniedCreation(namespace,'invalid-p3-token');
   });
-  await run('P3-P06-parent-write-denial',async evidence=>{
+  await run('P3-P06-parent-access-denial',async evidence=>{
     await page.goto(options.baseUrl+editorPath);
-    const savedSource=await nativeBytes();assert.equal(JSON.parse(savedSource).definitions.editorParent.$ref,'nsfile://'+filePath);
     const direct=await page.request.get(fileUrl('company.p3'));assert.equal(direct.status(),403);
     const parentTree=await page.request.get(options.baseUrl+`/${namespace}/${flowId}/editor-api/tree?`+new URLSearchParams({namespace:'company.p3',path:'/'}));assert.equal(parentTree.status(),403);
-    const relatedUrl=relatedFileUrl();
-    const unreferencedUrl=new URL(relatedUrl);unreferencedUrl.searchParams.set('path','/unreferenced.json');
-    const unreferenced=await page.request.get(unreferencedUrl.href);
-    assert.equal(unreferenced.status(),403);
-    if(await page.getByRole('button',{name:'Files',exact:true}).getAttribute('aria-expanded')==='false')await page.getByRole('button',{name:'Files',exact:true}).click();
-    const related=page.getByRole('tree',{name:'Related resources',exact:true}).getByRole('treeitem',{name:'company.p3'+filePath,exact:true});
-    const pending=page.waitForResponse(response=>response.request().method()==='GET'&&response.url()===relatedUrl);
-    await related.click();const opened=await pending;assert.equal(opened.status(),200);const parent=await opened.json();
-    assert.equal(parent.readonly,true);assert.equal(parent.canWrite,false);
-    await expect(page.locator('.ae-CodePanel.readonly-code textarea.inputarea')).toBeVisible();
-    const sourceBefore=await readNativeCode(page);
-    await page.locator('.ae-CodePanel textarea.inputarea').focus();await page.keyboard.type('not allowed');
-    const sourceAfter=await readNativeCode(page);assert.equal(sourceAfter,sourceBefore);await expect(page.getByRole('button',{name:'Save',exact:true})).toBeDisabled();
-    evidence.parentBoundary={directRead:403,parentTree:403,unreferenced:403,relatedRead:200,sourcePath:filePath,targetNamespace:'company.p3',targetPath:filePath,
-      sourceDocument:{text:savedSource.toString(),sha256:sha256(savedSource)},readonlyCodeBefore:sourceBefore,readonlyCodeAfter:sourceAfter,readonlyCodeUnchanged:true};
-    const token=await csrf();
-    Object.assign(evidence,await deniedEffects(async()=>{
-      const response=await page.request.put(fileUrl('company.p3'),{headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token,'If-Match':parent.etag},data:JSON.stringify({...original,title:'must-not-overwrite-parent'})});
-      const body=await jsonResponse(response);assert.equal(response.status(),403);
-      return [{method:'PUT',targetNamespace:'company.p3',path:filePath,status:response.status(),body}];
-    }));evidence.identity=identity;evidence.openedParent=parent;
-    evidence.creationParentDenied=await deniedCreation('company.p3',token);
-    evidence.relatedWriteDenied=await deniedEffects(async()=>{
-      const response=await page.request.put(relatedUrl,{headers:{'X-CSRF-TOKEN':token,'Content-Type':'application/json'},data:'{}'});
-      assert.ok([403,404,405].includes(response.status()));return [{method:'PUT',path:new URL(relatedUrl).pathname,status:response.status()}];
-    });
-    evidence.relatedWriteStatus=evidence.relatedWriteDenied.responses[0].status;
+    await page.getByRole('button',{name:'Files',exact:true}).click();
+    await expect(page.getByRole('tree',{name:'Related resources',exact:true})).toHaveCount(0);
+    evidence.parentBoundary={directRead:403,parentTree:403,relatedResourcesVisible:false};
+    evidence.identity=identity;
   });
   await run('P3-P07-target-substitution-denial',async evidence=>{
     const token=await csrf();
@@ -488,11 +440,7 @@ try{
       Object.assign(evidence,await deniedEffects(async()=>{
         const denied=await page.request.put(fileUrl(),{headers:{'Content-Type':'application/json','X-CSRF-TOKEN':token,'If-Match':opened.etag},data:JSON.stringify({...original,title:'reader-must-not-save'})});
         const body=await jsonResponse(denied);assert.equal(denied.status(),403);return [{method:'PUT',path:filePath,status:403,body}];
-      }));evidence.creationPermissionDenied=await deniedCreation(namespace,token);
-      evidence.relatedPermissionDenied=await deniedEffects(async()=>{
-        const response=await page.request.get(relatedFileUrl());assert.equal(response.status(),403);
-        return [{method:'GET',path:new URL(relatedFileUrl()).pathname,status:403}];
-      });
+      }));
       evidence.audit=audit().slice(before);assert.ok(!evidence.audit.some(item=>item.kind==='namespace'&&item.operation.includes('putFile')));policyEvidence(evidence);
     });
     await run('P3-P05-runtime-only-denial',async evidence=>{

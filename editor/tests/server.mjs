@@ -2,18 +2,16 @@ import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
 import {resolve,extname} from 'node:path';
 import {createHash} from 'node:crypto';
-import {referencePaths} from '../src/related-resources.mjs';
 const root=process.env.P3_TEST_DIST?resolve(process.env.P3_TEST_DIST):resolve(import.meta.dirname,'../dist');
 const port=Number(process.env.P3_TEST_PORT||4190);
 let inventory=[];
-let relatedReads=[];
 let fault;
 const original=JSON.stringify({type:'page',title:'P3 initial',data:{name:'Ada'},body:[{type:'tpl',tpl:'Hello ${name}'},{type:'input-text',name:'name',label:'Name'}]});
-const files=new Map();
 const runtimeRoot=process.env.P3_TEST_RUNTIME_DIST?resolve(process.env.P3_TEST_RUNTIME_DIST):resolve(import.meta.dirname,'../../ui/dist');
 let schema=JSON.stringify({type:'page',title:'P3 initial',data:{name:'Ada'},body:[{type:'tpl',tpl:'Hello ${name}'},{type:'input-text',name:'name',label:'Name'}]});
+let nested=JSON.stringify({type:'page',title:'Nested page',body:[]});
 let version=1;
-const content=()=>({namespace:'company.team',path:'/page.json',text:schema,revision:version,etag:'"'+String(version).padStart(64,'0')+'"',readonly:false,canWrite:true});
+const content=path=>({namespace:'company.team',path,text:path==='/nested/child.json'?nested:schema,revision:version,etag:'"'+String(version).padStart(64,'0')+'"',readonly:false,canWrite:true});
 createServer(async(request,response)=>{
   try {
     response.setHeader('Cache-Control','no-store');
@@ -21,51 +19,27 @@ createServer(async(request,response)=>{
     if(url.pathname==='/health'){response.end('ok');return;}
     if(url.pathname==='/favicon.ico'){response.statusCode=204;response.end();return;}
     const send=value=>{response.setHeader('Content-Type','application/json');response.end(JSON.stringify(value));};
-    if(url.pathname==='/__test/reset'&&request.method==='POST'){schema=original;version=1;inventory=[];relatedReads=[];fault=null;files.clear();send({scope:'TEST TRANSPORT ONLY'});return;}
-    if(url.pathname==='/__test/state'){send({schema,version,inventory,relatedReads,files:[...files]});return;}
+    if(url.pathname==='/__test/reset'&&request.method==='POST'){schema=original;nested=JSON.stringify({type:'page',title:'Nested page',body:[]});version=1;inventory=[];fault=null;send({scope:'TEST TRANSPORT ONLY'});return;}
+    if(url.pathname==='/__test/state'){send({schema,nested,version,inventory});return;}
     if(url.pathname==='/__test/fault'&&request.method==='POST'){let raw='';for await(const chunk of request)raw+=chunk;fault=JSON.parse(raw);send({fault});return;}
     if(url.pathname==='/__test/seed'&&request.method==='POST'){let raw='';for await(const chunk of request)raw+=chunk;const value=JSON.parse(raw);schema=JSON.stringify(value.schema);version++;send({version});return;}
     const entry={method:request.method,url:url.pathname+url.search,status:null};inventory.push(entry);response.on('finish',()=>{entry.status=response.statusCode;});
-    if(url.pathname.endsWith('/editor-api/related-file')){
-      const namespace=url.searchParams.get('namespace'),target=url.searchParams.get('path'),sourcePath=url.searchParams.get('sourcePath');
-      const saved=sourcePath==='/page.json'?schema:files.get('company.team'+sourcePath);
-      if(request.method!=='GET'||namespace!=='company'||!saved||!referencePaths(saved).includes(target)){response.statusCode=403;send({});return;}
-      relatedReads.push({namespace,path:target,sourcePath});
-      send({...content(),namespace,path:target,text:JSON.stringify({type:'page',title:'Parent original',body:[]}),readonly:true,canWrite:false});return;
-    }
-    if(/\/editor-api\/(tree|file|directory)$/.test(url.pathname)&&url.searchParams.get('namespace')!=='company.team'){response.statusCode=403;send({});return;}
-    if(url.pathname.endsWith('/editor-api/directory')&&request.method==='POST'){
-      const namespace=url.searchParams.get('namespace'),path=url.searchParams.get('path');
-      if(namespace!=='company.team'){response.statusCode=403;send({});return;}
-      if(files.has(namespace+path)){response.statusCode=409;send({});return;}
-      files.set(namespace+path,null);response.statusCode=201;send({path,directory:true});return;
-    }
-    if(url.pathname.endsWith('/editor-api/tree')){response.setHeader('Content-Type','application/json');response.end(JSON.stringify(url.searchParams.get('path')==='/nested'?[{path:'/nested/child.json',directory:false}]:[{path:'/page.json',directory:false},{path:'/nested',directory:true},...[...files].filter(([key])=>key.startsWith('company.team/')&&key.slice('company.team/'.length).indexOf('/')===-1).map(([key,value])=>({path:key.slice('company.team'.length),directory:value===null}))]));return;}
+    if(/\/editor-api\/(tree|file)$/.test(url.pathname)&&url.searchParams.get('namespace')!=='company.team'){response.statusCode=403;send({});return;}
+    if(url.pathname.endsWith('/editor-api/tree')){response.setHeader('Content-Type','application/json');response.end(JSON.stringify(url.searchParams.get('path')==='/nested'?[{path:'/nested/child.json',directory:false}]:[{path:'/page.json',directory:false},{path:'/nested',directory:true}]));return;}
     if(url.pathname.endsWith('/editor-api/file')){
       response.setHeader('Content-Type','application/json');
-      if(request.method==='POST'){
-        const namespace=url.searchParams.get('namespace'),path=url.searchParams.get('path');
-        let body='';for await(const chunk of request)body+=chunk;entry.body=body;
-        if(namespace!=='company.team'){response.statusCode=403;send({});return;}
-        if(path==='/page.json'||files.has(namespace+path)){response.statusCode=409;send({});return;}
-        if(JSON.parse(body).type!=='page'){response.statusCode=400;send({});return;}
-        files.set(namespace+path,body);response.statusCode=201;send({...content(),namespace,path,text:body});return;
-      }
+      const target=url.searchParams.get('path');
+      if(!['/page.json','/nested/child.json'].includes(target)){response.statusCode=404;response.end('{}');return;}
       if(request.method==='PUT'){
         if(url.searchParams.get('namespace')!=='company.team'){response.statusCode=403;response.end('{}');return;}
         if(fault){response.statusCode=fault.status;fault=null;response.end('{}');return;}
-        if(request.headers['if-match']!==content().etag){response.statusCode=412;response.end('{}');return;}
+        if(request.headers['if-match']!==content(target).etag){response.statusCode=412;response.end('{}');return;}
         let body='';for await(const chunk of request)body+=chunk;entry.body=body;entry.ifMatch=request.headers['if-match'];
         const parsed=JSON.parse(body);if(parsed.type!=='page'){response.statusCode=400;response.end('{}');return;}
-        const target=url.searchParams.get('path');
-        if(target==='/page.json'){schema=body;version++;}else{files.set('company.team'+target,body);version++;}
+        if(target==='/page.json')schema=body;else nested=body;
+        version++;
       }
-      const namespace=url.searchParams.get('namespace'),target=url.searchParams.get('path');
-      if(namespace!=='company.team'||target!=='/page.json'){
-        const key=namespace+target;if(!files.has(key))files.set(key,JSON.stringify({type:'page',title:namespace==='company'?'Parent original':'Nested page',body:[]}));
-        response.end(JSON.stringify({...content(),namespace,path:target,text:files.get(key),canWrite:namespace==='company.team',readonly:namespace!=='company.team'}));return;
-      }
-      response.end(JSON.stringify(content()));return;
+      response.end(JSON.stringify(content(target)));return;
     }
     if(url.pathname==='/company.team/app/schemas/home'){response.setHeader('Content-Type','application/json');response.end(schema);return;}
     let path,assetRoot=root;

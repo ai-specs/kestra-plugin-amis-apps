@@ -16,24 +16,17 @@ for(const [name,mutate] of [
   ['unbound source',value=>{value.sourceSHA='f'.repeat(40);}]
 ])test(`rejects ${name}`,()=>{const report=valid();mutate(report);assert.throws(()=>checkReport(report,ids));});
 function observation(){return {errors:[],requests:[{url:'http://127.0.0.1:4190/company.team/app/editor-assets/preview.js'}],state:{schema:JSON.stringify({title:'P3 visual field saved'}),version:3,inventory:[{method:'PUT',status:200,body:JSON.stringify({title:'P3 visual field saved'})}]},observation:{status:'Saved and read back'}};}
-test('T12 requires unchanged copied draft, disabled Save, zero PUT and unchanged parent readback',()=>{
-  const value=observation();value.state.inventory=[];
-  const before=JSON.stringify({type:'page',title:'Parent original'});
-  const parentBefore={namespace:'company',path:'/page.json',text:before,etag:'parent-version',canWrite:false,readonly:true};
+test('T12 rejects any related-file request or ordinary namespace escape',()=>{
+  const value=observation();value.state.inventory=[];value.observation={};
+  checkSemantics('P3-T12-related-resources-removed',value);
   value.requests.push({method:'GET',url:'http://127.0.0.1:4190/company.team/app/editor-api/related-file?sourcePath=%2Fpage.json&namespace=company&path=%2Fpage.json'});
-  const baseline={relatedReads:[],inventory:[],schema:'saved source',version:1,files:[]};
-  value.observation={draft:before,readonly:{before,after:before,attemptedText:JSON.stringify({type:'page',title:'P3 changed field'}),saveDisabled:true,parentBefore,parentAfter:{...parentBefore}}};
-  value.observation.readonly.discovery={beforeClick:structuredClone(baseline),rejected:structuredClone(baseline),afterClick:{relatedReads:[{namespace:'company',path:'/page.json',sourcePath:'/page.json'}]},forgedStatus:403,siblingStatus:403};
-  checkSemantics('P3-T12-parent-readonly',value);
-  for(const mutate of [entry=>{delete entry.observation.readonly.discovery;},entry=>{entry.observation.readonly.discovery.beforeClick.relatedReads.push({});},entry=>{entry.observation.readonly.discovery.forgedStatus=200;},entry=>{entry.observation.readonly.discovery.siblingStatus=200;},entry=>{entry.observation.readonly.discovery.rejected.schema='changed';},entry=>{entry.observation.readonly.discovery.afterClick.relatedReads=[];}]){
-    const changed=structuredClone(value);mutate(changed);assert.throws(()=>checkSemantics('P3-T12-parent-readonly',changed));
-  }
-  for(const mutate of [entry=>{entry.requests.pop();},entry=>{entry.requests[1].url=entry.requests[1].url.replace('sourcePath=%2Fpage.json','sourcePath=%2Fdraft.json');},entry=>{entry.state.inventory.push({method:'GET',url:'/company.team/app/editor-api/tree?namespace=company&path=%2F'});},entry=>{entry.observation.readonly.parentBefore.readonly=false;}]){
-    const changed=structuredClone(value);mutate(changed);assert.throws(()=>checkSemantics('P3-T12-parent-readonly',changed));
-  }
-  for(const mutate of [entry=>{delete entry.observation.readonly;},entry=>{entry.observation.readonly.after='changed';},entry=>{entry.observation.readonly.saveDisabled=false;},entry=>{entry.state.inventory.push({method:'PUT',status:403});},entry=>{entry.observation.readonly.parentAfter.text='changed';},entry=>{entry.observation.readonly.parentAfter.etag='changed';}]){
-    const changed=structuredClone(value);mutate(changed);assert.throws(()=>checkSemantics('P3-T12-parent-readonly',changed));
-  }
+  assert.throws(()=>checkSemantics('P3-T12-related-resources-removed',value));
+  value.requests.pop();
+  value.state.inventory.push({method:'GET',url:'/company.team/app/editor-api/tree?namespace=company&path=%2F'});
+  assert.throws(()=>checkSemantics('P3-T12-related-resources-removed',value));
+  value.state.inventory=[];
+  value.state.inventory.push({method:'PUT',status:403});
+  assert.throws(()=>checkSemantics('P3-T12-related-resources-removed',value));
 });
 test('T08 requires invalid draft, parse error and zero PUT',()=>{const value=observation();value.state.inventory=[];value.observation={draft:'{\n  "type":',status:'Unexpected end of JSON input'};checkSemantics('P3-T08-invalid-json',value);value.state.inventory.push({method:'PUT',status:400});assert.throws(()=>checkSemantics('P3-T08-invalid-json',value));value.state.inventory=[];value.observation.draft='{}';assert.throws(()=>checkSemantics('P3-T08-invalid-json',value));value.observation.draft='{\n  "type":';value.observation.status='Saved and read back';assert.throws(()=>checkSemantics('P3-T08-invalid-json',value));});
 test('T04 rejects unchanged PUT title and forged saved state',()=>{const value=observation();checkSemantics('P3-T04-visual-edit',value);value.state.inventory[0].body=JSON.stringify({title:'P3 initial'});assert.throws(()=>checkSemantics('P3-T04-visual-edit',value));});

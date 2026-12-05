@@ -8,7 +8,7 @@ import java.util.List;
 
 class EditorAuthorizationTest {
     @Test void formalManagementOperationsUseCurrentContractAndExactFileId(){
-        for(Action action:List.of(Action.READ,Action.UPDATE,Action.CREATE)){
+        for(Action action:List.of(Action.READ,Action.UPDATE)){
             var operation=EditorHandler.managementOperation(Resource.NAMESPACE_FILE,action,"company.p3.team","/pages/home.json",false);
             assertEquals(TypedAuthorization.CONTRACT_VERSION,operation.contractVersion());
             assertEquals(2,operation.contractVersion());assertEquals("/pages/home.json",operation.resourceId());
