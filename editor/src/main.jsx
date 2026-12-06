@@ -140,7 +140,7 @@ function App(){
    <svg viewBox="0 0 24 24" aria-hidden="true" data-file-type={entry.directory?'folder':'json'}><path fill="currentColor" d={entry.directory?'M10 4H2v16h20V6H12l-2-2Z':'M5 3H9V5H7V10L5 12L7 14V19H9V21H5V15L2 12L5 9V3M19 3V9L22 12L19 15V21H15V19H17V14L19 12L17 10V5H15V3H19Z'}/></svg>
    <span className="file-name">{entry.path.split('/').filter(Boolean).at(-1)}</span>
   </button>
-  {page&&<a className="file-url-action" href={page.url} target="_blank" rel="noopener noreferrer" aria-label={zh?'打开页面 URL':'Open page URL'} title={zh?'打开页面 URL':'Open page URL'}>
+  {page&&<a className="file-url-action" href={page.url} target="_blank" rel="noopener noreferrer" aria-label={zh?'在新窗口打开页面':'Open page in new window'} title={zh?'在新窗口打开页面':'Open page in new window'} onClick={event=>{event.preventDefault();window.open(page.url,'_blank','noopener,noreferrer,width=1280,height=800')}}>
    <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M14 3h7v7h-2V6.4l-8.3 8.3-1.4-1.4L17.6 5H14V3ZM5 5h5v2H6v11h11v-4h2v6H5V5Z"/></svg>
   </a>}
   {entry.directory&&(fileFilter||expanded.has(entry.path))&&<div role="group">{renderFiles(entry.children,level+1)}</div>}

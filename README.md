@@ -131,7 +131,7 @@ http://127.0.0.1:8080/company.p1/p1-async/editor
 不修改 Flow 声明，不静默另存。冲突保留草稿，必须重新读取后处理。
 Files 面板按 namespace、目录、文件分层显示，只提供筛选与选择，不提供新建文件或
 文件夹按钮。文件创建由 namespace 文件管理入口处理；新文件不会自动成为 Flow 声明的页面。
-已声明页面的文件项在鼠标移入时提供页面 URL 图标，点击可在新标签页打开该 PageTrigger
+已声明页面的文件项在鼠标移入时提供页面 URL 图标，点击可在新窗口打开该 PageTrigger
 对应的正式页面。
 并发锁、If-Match、预览限制与错误码见[编辑器契约](docs/runtime-contract.md#p3-编辑器契约)。
 

@@ -119,10 +119,13 @@ test('native component panel canvas and property panel are usable',async({page,r
   await expect(page.getByRole('treeitem',{name:'company.team',exact:true})).toHaveAttribute('aria-level','1');
   await expect(page.getByRole('treeitem',{name:'/page.json',exact:true}).locator('[data-file-type=json]')).toBeVisible();
   await page.getByRole('treeitem',{name:'/page.json',exact:true}).hover();
-  const openPageUrl=page.getByRole('link',{name:'Open page URL',exact:true});
+  const openPageUrl=page.getByRole('link',{name:'Open page in new window',exact:true});
   await expect(openPageUrl).toBeVisible();
+  await page.evaluate(() => {window.__amisOpenCalls=[];const original=window.open.bind(window);window.open=(...args)=>{window.__amisOpenCalls.push(args);return original(...args)}});
   const [pagePopup]=await Promise.all([page.waitForEvent('popup'),openPageUrl.click()]);
   await expect(pagePopup).toHaveURL('/company.team/app/pages/home');
+  const openCalls=await page.evaluate(() => window.__amisOpenCalls);
+  expect(openCalls).toEqual([['/company.team/app/pages/home','_blank','noopener,noreferrer,width=1280,height=800']]);
   await pagePopup.close();
   await page.getByRole('searchbox',{name:'Filter files',exact:true}).fill('page.json');
   await expect(page.getByRole('treeitem',{name:'/page.json',exact:true})).toBeVisible();
