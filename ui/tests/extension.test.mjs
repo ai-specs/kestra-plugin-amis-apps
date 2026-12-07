@@ -9,9 +9,11 @@ const text = messagesFor('en')
 test('extension page URLs preserve host base path and reject escapes', () => {
   assert.equal(apiBase(context), '/api/v1/main')
   assert.equal(hostBasePath({apiBase: '/kestra/api/v1/main'}), '/kestra')
-  assert.equal(pageUrl(context, '/company.team/app/pages/home'), '/company.team/app/pages/home')
-  assert.equal(pageUrl({apiBase: '/kestra/api/v1/main'}, '/company.team/app/pages/home'), '/kestra/company.team/app/pages/home')
-  for (const invalid of ['https://evil.invalid/company.team/app/pages/home', '//evil.invalid/company.team/app/pages/home', '/company.team/app/pages/../home', '/company.team/app/pages/a%2fb', '/company.team/app/apis/run']) {
+  assert.equal(pageUrl(context, '/company.team/app/home'), '/company.team/app/home')
+  assert.equal(pageUrl(context, '/company.team/app/'), '/company.team/app/')
+  assert.equal(pageUrl({apiBase: '/kestra/api/v1/main'}, '/company.team/app/home'), '/kestra/company.team/app/home')
+  assert.equal(pageUrl({apiBase: '/kestra/api/v1/main'}, '/company.team/app/'), '/kestra/company.team/app/')
+  for (const invalid of ['https://evil.invalid/company.team/app/home', '//evil.invalid/company.team/app/home', '/company.team/app/pages/home', '/company.team/app/../home', '/company.team/app/a%2fb', '/company.team/app/apis/run', '/company.team/app']) {
     assert.throws(() => pageUrl(context, invalid))
   }
 })

@@ -28,7 +28,7 @@ process.on('SIGTERM',()=>{
     await browser?.close();
   })();
 });
-const namespace='company.p3.team',flowId='editor-app',filePath='/pages/home.json';
+const namespace='company.p3.team',flowId='editor-app',filePath='/pages/home.json',htmlPath='/pages/home.html';
 const editorPath=`/${namespace}/${flowId}/editor`;
 const fileUrl=(ns=namespace,path=filePath)=>`${options.baseUrl}/${namespace}/${flowId}/editor-api/file?${new URLSearchParams({namespace:ns,path})}`;
 const original={...JSON.parse(await readFile(resolve(root,'examples/p3/home.json'))),title:'P3 production initial',
@@ -250,12 +250,15 @@ try{
   const headers={'X-CSRF-TOKEN':(await context.cookies()).find(cookie=>['csrfToken','__Host-csrfToken'].includes(cookie.name))?.value};
   assert.ok(headers['X-CSRF-TOKEN']);
   const flow={id:flowId,namespace,tasks:[{id:'value',type:'io.kestra.plugin.core.debug.Return',format:'P3'}],triggers:[
-    {id:'page',type:'io.kestra.plugin.amis.apps.PageTrigger',pageId:'home',schema:'nsfile:///pages/home.json'},
+    {id:'page',type:'io.kestra.plugin.amis.apps.PageTrigger',pageId:'home',html:'nsfile:///pages/home.html'},
     {id:'api',type:'io.kestra.plugin.amis.apps.ApiTrigger',apiId:'run'}]};
   const created=await page.request.post(options.baseUrl+'/api/v1/main/flows',{headers:{...headers,'Content-Type':'application/x-yaml'},data:JSON.stringify(flow)});
   assert.equal(created.status(),200,'Flow preparation failed');
   const saved=await page.request.post(options.baseUrl+`/api/v1/main/namespaces/${namespace}/files?${new URLSearchParams({path:filePath})}`,{
     headers,multipart:{fileContent:{name:'home.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(original))}}});
+  const savedHtml=await page.request.post(options.baseUrl+`/api/v1/main/namespaces/${namespace}/files?${new URLSearchParams({path:htmlPath})}`,{
+    headers,multipart:{fileContent:{name:'home.html',mimeType:'text/html',buffer:await readFile(resolve(root,'examples/p3/home.html'))}}});
+  assert(savedHtml.ok(),'Seed HTML page');
   assert.equal(saved.status(),200,'Namespace file preparation failed');
   assert.deepEqual(await nativeBytes(),Buffer.from(JSON.stringify(original)),'Seed file bytes differ from uploaded JSON');
   const parentSeed=await page.request.post(options.baseUrl+'/api/v1/main/namespaces/company.p3/files?'+new URLSearchParams({path:filePath}),{
@@ -302,7 +305,7 @@ try{
     assert.deepEqual(savedForm.actions.map(({id,...action})=>action),original.body.actions);
     evidence.responses=[{method:'PUT',path:new URL(response.url()).pathname,status:200,body}];
     evidence.savedBytes={sha256:sha256(bytes),text:bytes.toString('utf8')};
-    await page.goto(options.baseUrl+`/${namespace}/${flowId}/pages/home`);
+    await page.goto(options.baseUrl+`/${namespace}/${flowId}/home`);
     await expect(page.getByRole('heading',{name:'P3 production UI saved',exact:true})).toBeVisible();
     evidence.renderedTitle='P3 production UI saved';evidence.identity=identity;
     await page.goto(options.baseUrl+editorPath);
@@ -409,7 +412,7 @@ try{
       assert.equal(response.status(),200);
       assert.deepEqual(body.map(item=>item.path),['/pages/home.json']);
       evidence.responses=[{method:'GET',path:new URL(url).pathname,status:200,body}];
-      evidence.seededPaths=['/pages/home.json','/pages/other.json','/pages/outside.json'];
+      evidence.seededPaths=['/pages/home.html','/pages/home.json','/pages/other.json','/pages/outside.json'];
       evidence.readIds=['/pages/home.json'];evidence.listScope='complete-namespace-all-ids';
       evidence.audit=audit().slice(before);assert.ok(evidence.audit.some(item=>item.operation.startsWith('NAMESPACE_FILE:READ')));
       assert.ok(evidence.audit.some(item=>item.operation.startsWith('NAMESPACE_FILE:LIST')));
@@ -445,7 +448,7 @@ try{
     });
     await run('P3-P05-runtime-only-denial',async evidence=>{
       await signIn(editorPath,'p3-runtime');
-      await page.goto(options.baseUrl+`/${namespace}/${flowId}/pages/home`);
+      await page.goto(options.baseUrl+`/${namespace}/${flowId}/home`);
       const currentTitle=savedRuntimeTitle;
       await expect(page.getByRole('heading',{name:currentTitle,exact:true})).toBeVisible();
       evidence.runtimePositive={path:new URL(page.url()).pathname,title:currentTitle,visible:true};

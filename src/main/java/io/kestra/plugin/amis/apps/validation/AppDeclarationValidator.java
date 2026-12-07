@@ -5,7 +5,7 @@ import io.kestra.plugin.amis.apps.ApiTrigger;
 import io.kestra.plugin.amis.apps.PageTrigger;
 import io.kestra.plugin.amis.apps.domain.ApiConfiguration;
 import io.kestra.plugin.amis.apps.domain.Identifiers;
-import io.kestra.plugin.amis.apps.domain.SchemaReference;
+import io.kestra.plugin.amis.apps.domain.HtmlReference;
 import jakarta.validation.ConstraintValidator;
 import jakarta.validation.ConstraintValidatorContext;
 
@@ -18,9 +18,9 @@ public final class AppDeclarationValidator implements ConstraintValidator<ValidA
         context.disableDefaultConstraintViolation();
         return switch (declaration) {
             case PageTrigger page -> {
-                boolean pageId = check("pageId", () -> Identifiers.id(page.getPageId()), context);
-                boolean schema = check("schema", () -> SchemaReference.parse(page.getSchema()), context);
-                yield pageId && schema;
+                boolean pageId = check("pageId", () -> Identifiers.pageId(page.getPageId()), context);
+                boolean html = check("html", () -> HtmlReference.parse(page.getHtml()), context);
+                yield pageId && html;
             }
             case ApiTrigger api -> {
                 boolean apiId = check("apiId", () -> Identifiers.id(api.getApiId()), context);

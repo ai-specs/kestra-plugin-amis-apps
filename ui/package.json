@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "prepare:sdk": "node scripts/extract-sdk.mjs",
-    "build": "npm run prepare:sdk && vite build && node scripts/runtime-manifest.mjs && node scripts/evidence.mjs && node scripts/classpath-manifest.mjs",
+    "build": "npm run prepare:sdk && vite build && node scripts/stable-runtime.mjs && node scripts/runtime-manifest.mjs && node scripts/evidence.mjs && node scripts/classpath-manifest.mjs",
     "test": "node --test --test-reporter=spec --test-reporter-destination=stdout --test-reporter=junit --test-reporter-destination=reports/unit.xml tests/*.test.mjs",
     "test:chromium": "playwright test",
     "test:translations": "node scripts/translations.mjs",

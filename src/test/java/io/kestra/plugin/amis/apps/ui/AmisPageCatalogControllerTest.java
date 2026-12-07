@@ -21,6 +21,16 @@ import static org.junit.jupiter.api.Assertions.*;
 class AmisPageCatalogControllerTest {
     private static final Flow FLOW = flow(false);
     private static final Flow DISABLED_PAGE = flow(true);
+    private static final Flow INDEX_FLOW = YamlParser.parse("""
+        id: app
+        namespace: company.team
+        revision: 3
+        triggers:
+          - id: page-index
+            type: io.kestra.plugin.amis.apps.PageTrigger
+            pageId: index
+            html: nsfile:///pages/index.html
+        """, Flow.class);
     private final Authentication authentication = Authentication.build("tester");
 
     @Test
@@ -30,6 +40,7 @@ class AmisPageCatalogControllerTest {
         assertEquals(HttpStatus.OK, response.getStatus());
         var body = (Map<?, ?>) response.body();
         assertEquals(1L, body.get("total"));
+        assertEquals(false, body.get("catalogEmpty"));
         var items = (List<?>) body.get("items");
         assertEquals(1, items.size());
         var item = (Map<?, ?>) items.getFirst();
@@ -39,8 +50,20 @@ class AmisPageCatalogControllerTest {
         assertEquals(1, pages.size());
         var page = (Map<?, ?>) pages.getFirst();
         assertEquals("home", page.get("pageId"));
-        assertEquals("/company.team/app/pages/home", page.get("path"));
+        assertEquals("/company.team/app/home", page.get("path"));
         assertEquals(true, page.get("available"));
+    }
+
+    @Test
+    void indexPageUsesTheFlowRootCanonicalUrl() {
+        var controller = controller(INDEX_FLOW);
+        HttpResponse<?> response = controller.pages("main", authentication, 1, 25);
+        assertEquals(HttpStatus.OK, response.getStatus());
+        var item = (Map<?, ?>) ((List<?>) ((Map<?, ?>) response.body()).get("items")).getFirst();
+        var page = (Map<?, ?>) ((List<?>) item.get("pages")).getFirst();
+        assertEquals("index", page.get("pageId"));
+        assertEquals("/company.team/app/", page.get("path"));
+        assertEquals(List.of("/company.team/app/", "/company.team/app/index"), page.get("aliases"));
     }
 
     @Test
@@ -51,7 +74,7 @@ class AmisPageCatalogControllerTest {
         var item = (Map<?, ?>) ((List<?>) ((Map<?, ?>) response.body()).get("items")).getFirst();
         var page = (Map<?, ?>) ((List<?>) item.get("pages")).getFirst();
         assertEquals(false, page.get("available"));
-        assertEquals("/company.team/app/pages/home", page.get("path"));
+        assertEquals("/company.team/app/home", page.get("path"));
     }
 
     @Test
@@ -117,7 +140,7 @@ class AmisPageCatalogControllerTest {
               - id: page-home
                 type: io.kestra.plugin.amis.apps.PageTrigger
                 pageId: home
-                schema: nsfile:///pages/home.json
+                html: nsfile:///pages/home.html
             """;
         if (disabledPage) declaration = declaration.replace("- id: page-home", "- id: page-home\n    disabled: true");
         return YamlParser.parse(declaration, Flow.class);

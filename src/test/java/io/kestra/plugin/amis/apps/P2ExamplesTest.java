@@ -36,6 +36,15 @@ class P2ExamplesTest {
                 assertEquals(Set.of("alpha", "beta"), routes.apis().stream().map(RouteDeclarations.Api::apiId).collect(Collectors.toSet()));
                 assertEquals(2, routes.pages().size());
                 assertEquals(2, routes.apis().size());
+                for (var page : routes.pages()) {
+                    String html = page.html().path();
+                    assertTrue(html.startsWith("/p2/") && html.endsWith(".html"), html);
+                    Path htmlFile = Path.of("examples/p2").resolve(html.substring("/p2/".length()));
+                    assertTrue(Files.isRegularFile(htmlFile), htmlFile.toString());
+                    Path schemaFile = Path.of("examples/p2").resolve(html.substring("/p2/".length())
+                        .replaceFirst("\\.html$", ".json"));
+                    assertTrue(Files.isRegularFile(schemaFile), schemaFile.toString());
+                }
                 var outputs = flow.getOutputs().stream().collect(Collectors.toMap(output -> output.getId(), output -> output));
                 assertEquals(Set.of("alphaResponse", "betaResponse"), outputs.keySet());
                 for (var entry : Map.of("alphaResponse", "alphaValue", "betaResponse", "betaValue").entrySet()) {
@@ -82,6 +91,9 @@ class P2ExamplesTest {
                         var button = schema.path("body").get(0);
                         assertEquals("url", button.path("actionType").asText());
                         assertEquals(page.path("pageId").asText().equals("home") ? "detail" : "home", button.path("url").asText());
+                        Path html = Path.of(page.path("html").asText());
+                        assertTrue(Files.isRegularFile(html), html.toString());
+                        assertTrue(Files.readString(html).contains("<html"), html.toString());
                     }
                 }
             }

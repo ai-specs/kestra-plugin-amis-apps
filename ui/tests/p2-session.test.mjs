@@ -51,10 +51,10 @@ test('P2 bootstrap complete snapshot and legacy compatibility are explicit',()=>
 });
 test('P2 same Flow navigation uses declared canonical pages and native assign/replace',()=>{
  const calls=[];const location={assign:url=>calls.push(['assign',url]),replace:url=>calls.push(['replace',url])};
- assert.equal(pageNavigationUrl(config,'detail',origin),origin+prefix+'/pages/detail');
- navigatePage(config,prefix+'/pages/home',origin,location);navigatePage(config,'detail',origin,location,true);
- assert.deepEqual(calls,[['assign',origin+prefix+'/pages/home'],['replace',origin+prefix+'/pages/detail']]);
- for(const value of ['unknown','//other/home','https://other/home',prefix+'/pages/detail?x=1',prefix+'/pages/detail#x',prefix+'/pages/%64etail','/company.p2/other/pages/home','/api/v1/main/flows',prefix+'/pages/../home'])assert.throws(()=>pageNavigationUrl(config,value,origin));
+ assert.equal(pageNavigationUrl(config,'detail',origin),origin+prefix+'/detail');
+ navigatePage(config,prefix+'/home',origin,location);navigatePage(config,'detail',origin,location,true);
+ assert.deepEqual(calls,[['assign',origin+prefix+'/home'],['replace',origin+prefix+'/detail']]);
+ for(const value of ['unknown','//other/home','https://other/home',prefix+'/detail?x=1',prefix+'/detail#x',prefix+'/%64etail','/company.p2/other/home','/api/v1/main/flows',prefix+'/../home',prefix+'/pages/detail'])assert.throws(()=>pageNavigationUrl(config,value,origin));
 });
 test('P2 canonical JSON keeps arrays/types and rejects silently lossy values',()=>{
  assert.equal(canonicalInputs({b:2,a:{y:true,x:1}}),canonicalInputs({a:{x:1,y:true},b:2}));

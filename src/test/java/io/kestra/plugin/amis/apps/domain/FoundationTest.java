@@ -15,7 +15,13 @@ class FoundationTest {
     @Test
     void routesAndIdentifiers() {
         assertEquals(new AppRoute("company.team", "my_flow-1", AppRoute.Kind.PAGE, "home"),
-            AppRoute.parse("/company.team/my_flow-1/pages/home"));
+            AppRoute.parse("/company.team/my_flow-1/home"));
+        assertEquals(new AppRoute("company.team", "my_flow-1", AppRoute.Kind.PAGE, "index"),
+            AppRoute.parse("/company.team/my_flow-1/"));
+        assertEquals(new AppRoute("company.team", "my_flow-1", AppRoute.Kind.PAGE, "index"),
+            AppRoute.parse("/company.team/my_flow-1/index"));
+        assertEquals(new AppRoute("company.team", "my_flow-1", AppRoute.Kind.PAGE, "404"),
+            AppRoute.parse("/company.team/my_flow-1/404"));
         assertEquals(AppRoute.Kind.API, AppRoute.parse("/company/f/apis/save").kind());
         assertEquals("flow.v1", AppRoute.parse("/company._team/flow.v1/apis/save").flowId());
         assertEquals("a".repeat(100), Identifiers.id("a".repeat(100)));
@@ -40,9 +46,10 @@ class FoundationTest {
 
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = {"https://example/a/f/pages/p", "//a/f/pages/p", "/a/f/pages/p/", "/a/f/pages/p?x=1",
-        "/a/f/pages/p#x", "/a/f/pages/%2e%2e", "/a/f/pages/%252e%252e", "/a/f/pages/..", "/a/f/pages/a%2fb",
-        "/a/f/pages/a\\b", "/a/f/other/p", "/a/f/pages", "/a/f/pages/a/b", "/a/f/apis/", "/a//pages/p"})
+    @ValueSource(strings = {"https://example/a/f/p", "//a/f/p", "/a/f/p/", "/a/f/p?x=1",
+        "/a/f/p#x", "/a/f/%2e%2e", "/a/f/%252e%252e", "/a/f/..", "/a/f/a%2fb",
+        "/a/f/a\\b", "/a/f/schemas/p", "/a/f/assets/p", "/a/f/pages/p", "/a/f", "/a/f//p", "/a/f/apis/",
+        "/a/f/apis/a/b", "/a/f/editor", "/a/f/editor-api", "/a/f/editor-assets"})
     void unsafeRoutes(String value) {
         assertThrows(IllegalArgumentException.class, () -> AppRoute.parse(value));
     }
@@ -95,7 +102,7 @@ class FoundationTest {
 
     @Test
     void declarationUniquenessAndDefaults() {
-        var page = new FlowDeclarations.Page("home", SchemaReference.parse("nsfile:///home.json"));
+        var page = new FlowDeclarations.Page("home", HtmlReference.parse("nsfile:///home.html"));
         var api = new FlowDeclarations.Api("save", null);
         assertEquals(ApiConfiguration.Mode.ASYNC, api.configuration().mode());
         assertDoesNotThrow(() -> new FlowDeclarations("company", "flow", List.of(page), List.of(api)));

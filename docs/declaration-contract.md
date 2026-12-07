@@ -33,7 +33,7 @@ triggers:
   - id: page-home
     type: io.kestra.plugin.amis.apps.PageTrigger
     pageId: home
-    schema: nsfile:///pages/home.json
+    html: nsfile:///pages/home.html
   - id: api-greet
     type: io.kestra.plugin.amis.apps.ApiTrigger
     apiId: greet
@@ -42,9 +42,13 @@ triggers:
 - `id` 是宿主 trigger 标识，遵守上游校验与 Flow 内唯一规则，页面和 API 也不能共享此 id。
   `pageId`、`apiId` 是业务路径标识，可以同名，因为页面和 API 使用不同路径。
   `namespace`、Flow id 仍由承载 Flow 提供；没有 `appName`、独立 namespace 或路由事实库。
-- `PageTrigger.pageId` 与 `schema` 必填。`schema` 是字符串形式的规范 `nsfile:///` 引用，
-  由现有 `Identifiers`、`SchemaReference` 校验；只接受下节明确的 ASCII/JSON 子集，
-  不宣称支持所有合法 namespace file 路径。模型不读取 schema 文件，也不解析其 JSON 内容。
+- `PageTrigger.pageId` 与 `html` 必填。`html` 是字符串形式的规范 `nsfile:///` 引用，
+  指向 Flow 命名空间中的 HTML 文档；由 `Identifiers`、`HtmlReference` 校验，只接受
+  ASCII 安全路径和小写 `.html` 后缀。模型不读取 HTML 文件，也不解析其内容。
+  运行时按约定把 HTML 同名的 `.json` 文件作为 AMIS schema（例如
+  `nsfile:///p1/home.html` 对应 `/p1/home.json`）；编辑器编辑该 sibling schema。
+  `pageId` 不得使用保留路由标识 `apis`、`assets`、`schemas`、`editor`、
+  `editor-api`、`editor-assets`、`pages`；`index` 和 `404` 是合法页面 ID。
 - `ApiTrigger.apiId` 必填。省略 `mode` 时为 `ASYNC`；显式 `mode: null` 或未知枚举拒绝。
   `SYNC` 必须显式声明，`syncTimeout` 使用 ISO-8601 Duration，范围大于零且不超过 `PT30S`。
   ASYNC 不接受非空 `syncTimeout`。配置被校验不表示等待或执行已发生。
@@ -52,6 +56,9 @@ triggers:
   使用正式宿主 Output.id 的模式 `^[a-zA-Z0-9][.a-zA-Z0-9_-]*`，非空且拒绝路径、编码及空白。
   字段只做标识语法校验；对应 Flow output 是否存在、JSON 对象类型与执行结果来源由后续业务服务检查。
 - 模型可以表达多个页面/API，不永久限制声明数量。同名 pageId/apiId 仍允许，trigger id 仍须唯一。
+  `index` 页面同时响应 `/{namespace}/{flowId}/` 和 `/{namespace}/{flowId}/index`；
+  页面不存在时，如果同一 Flow 声明了 `404` 页面，则用该页面作为 404 响应正文，
+  否则返回普通 404。
   当前运行时已支持多个页面和 API；P0 单声明限制仅描述历史阶段。
   重复或禁用状态按[运行时契约](runtime-contract.md)拒绝，不静默任选。
 - 原生继承字段继续由宿主解析和校验，未知字段由真实严格 YamlParser 拒绝。
@@ -63,9 +70,9 @@ triggers:
 
 ### 领域约定
 
-- URL 原始路径为 `/{namespace}/{flowId}/pages/{pageId}` 或
-  `/{namespace}/{flowId}/apis/{apiId}`。仅解析原始路径，不接受完整 URL、query、fragment、
-  尾斜杠、额外路径段、百分号编码、双重编码、反斜杠或非 ASCII 标识。
+- URL 原始路径为 `/{namespace}/{flowId}/{pageId}`、`/{namespace}/{flowId}/`（`index`）
+  或 `/{namespace}/{flowId}/apis/{apiId}`。仅解析原始路径，不接受完整 URL、query、fragment、
+  额外路径段、百分号编码、双重编码、反斜杠或非 ASCII 标识。
   不执行 URL 解码。调用方必须保留原始路径，不能先解码再调用。
   这不是路由分发器，不能据此证明原生路由优先、身份认证或两道授权门已经实现。
 - namespace 与 Flow ID 按固定正式宿主 `AbstractFlow` 字段的 `@Pattern`、`@Size` 对齐。
@@ -74,6 +81,8 @@ triggers:
   Flow ID 长度 1 至 100，模式 `^[a-zA-Z0-9][a-zA-Z0-9._-]*`，允许点，例如 `Flow.v1`。
   page/api 自定义标识匹配 `[A-Za-z0-9_][A-Za-z0-9_-]{0,99}`，不接受点。
   测试从实际宿主类读取注解，对照正负输入，不把插件自定义标识规则用于 Flow ID。
+- HTML 引用只接受规范 `nsfile:///path/to/page.html`，无 authority、query、fragment；
+  安全规则与 schema 引用相同，但后缀必须是 `.html`。
 - schema 引用只接受规范 `nsfile:///path/to/page.json`，无 authority、query、fragment。
   path 最长 1024 字符，每段最长 128 字符，匹配 `[A-Za-z0-9_][A-Za-z0-9_.-]*`，
   只接受小写 `.json` 后缀。空段、点段、隐藏文件段、编码及穿越全部拒绝。
@@ -90,7 +99,7 @@ triggers:
   这是 JSON 与 AMIS 根验证，不是完整 AMIS 控件、表达式、URL 或脚本安全验证。
   读取传输层仍必须另行限制字节，不能先无限读取后才调用本库。
 - 同一 Flow 内按规范路径判定冲突，重复页面路由、重复 API 路由拒绝。
-  页面与 API 可以同名，因为 `/pages/home` 和 `/apis/home` 是不同路径。
+  页面与 API 可以同名，因为 `/home` 和 `/apis/home` 是不同路径。
   不同 Flow 可以重用标识。声明列表不可变，不创建全局路由索引或事实存储。
 - API 未声明模式时为 `ASYNC`。`SYNC` 必须显式指定，并同时提供大于零且不超过
   30 秒的 timeout。ASYNC 不接受 SYNC timeout 参数。

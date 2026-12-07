@@ -3,15 +3,16 @@
 ## P1 公开示例与独立生产门
 
 `examples/p1/scenarios.json` 是公开示例入口，包含 7 个单页面、单 API Flow 及其
-schema 路径。公开 `.yaml` 文件均使用常规块式 YAML，交由宿主原生 Flow API 解析。
+HTML/schema 路径。公开 `.yaml` 文件均使用常规块式 YAML，交由宿主原生 Flow API 解析。
 各 Flow namespace 为 `company.p1`，pageId 为 `home`，apiId 为 `run`；页面 API 都是
-显式 POST。schema 保存目标由 `namespaceFile` 明确指定。输入 `action` 支持
+显式 POST。HTML 保存目标由 `htmlNamespaceFile` 明确指定，schema 保存目标由
+`namespaceFile` 明确指定；两者必须同时上传。输入 `action` 支持
 `save/slow/fail/pause/init/query/conditional`，不通过 body 替换 apiId。
 
-`controls.json` 包含文本、数字、选择、日期、开关、数组、必填及条件显示；
-`query.json` 使用同一个 API 的 `action=query`，输入 `page/perPage`，输出
+`home.html` 加载 AMIS 运行时并指向 `home.json`；`home.json` 包含文本、数字、选择、
+日期、开关、数组、必填及条件显示。`query.html`/`query.json` 使用同一个 API 的 `action=query`，输入 `page/perPage`，输出
 `items/total`；第二页为空，用于验证空态。`init.json`、`conditional.json` 和
-`dialog.json` 分别验证页面加载、条件请求和对话框表单。表单结果 `response` 包含
+`dialog.html`/`dialog.json` 分别验证页面加载、条件请求和对话框表单。表单结果 `response` 包含
 `message` 及已保存字段。`slow` 实际 Sleep 8 秒；`fail` 实际 Fail；`pause` 实际
 暂停 3 秒后恢复。示例验收必须由真实 Flow 引擎执行；取用时核对正式 artifact 的 sourceCi、逐例成功报告和根仓组合报告。
 

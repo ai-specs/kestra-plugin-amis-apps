@@ -123,7 +123,7 @@ test('native component panel canvas and property panel are usable',async({page,r
   await expect(openPageUrl).toBeVisible();
   await expect(openPageUrl).toHaveAttribute('target','_blank');
   const [pagePopup]=await Promise.all([page.waitForEvent('popup'),openPageUrl.click()]);
-  await expect(pagePopup).toHaveURL('/company.team/app/pages/home');
+  await expect(pagePopup).toHaveURL('/company.team/app/home');
   await pagePopup.close();
   await page.getByRole('searchbox',{name:'Filter files',exact:true}).fill('page.json');
   await expect(page.getByRole('treeitem',{name:'/page.json',exact:true})).toBeVisible();

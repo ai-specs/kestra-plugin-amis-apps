@@ -6,7 +6,7 @@ import io.kestra.plugin.amis.apps.ApiTrigger;
 import io.kestra.plugin.amis.apps.PageTrigger;
 import io.kestra.plugin.amis.apps.domain.ApiConfiguration;
 import io.kestra.plugin.amis.apps.domain.Identifiers;
-import io.kestra.plugin.amis.apps.domain.SchemaReference;
+import io.kestra.plugin.amis.apps.domain.HtmlReference;
 
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -42,7 +42,7 @@ public final class RouteDeclarations {
                 throw new IllegalArgumentException("Invalid or duplicate trigger id; validate Flow with host ModelValidator first");
             }
             if (trigger instanceof PageTrigger page) {
-                pageList.add(new Page(page.getId(), Identifiers.id(page.getPageId()), SchemaReference.parse(page.getSchema()), page.isDisabled()));
+                pageList.add(new Page(page.getId(), Identifiers.pageId(page.getPageId()), HtmlReference.parse(page.getHtml()), page.isDisabled()));
             } else if (trigger instanceof ApiTrigger api) {
                 if (api.getMode() == null) {
                     throw new IllegalArgumentException("API mode must not be null");
@@ -71,7 +71,7 @@ public final class RouteDeclarations {
     }
 
     public Lookup<Page> page(String requestedNamespace, String requestedFlowId, String pageId) {
-        Identifiers.id(pageId);
+        Identifiers.pageId(pageId);
         Status unavailable = unavailable(requestedNamespace, requestedFlowId);
         if (unavailable != null) {
             return new Lookup<>(unavailable, null);
@@ -117,6 +117,6 @@ public final class RouteDeclarations {
         }
     }
 
-    public record Page(String triggerId, String pageId, SchemaReference schema, boolean disabled) { }
+    public record Page(String triggerId, String pageId, HtmlReference html, boolean disabled) { }
     public record Api(String triggerId, String apiId, ApiConfiguration configuration, String resultOutput, boolean disabled) { }
 }

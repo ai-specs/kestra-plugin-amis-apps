@@ -60,7 +60,7 @@ class RouteDeclarationsTest {
     @Test
     void duplicateSameKindPathsRejectActivationButPageAndApiMayShareName() {
         String declaration = PackagedTriggerMain.declarations()
-            + "  - id: page-other\n    type: " + PageTrigger.class.getName() + "\n    pageId: home\n    schema: nsfile:///other.json\n";
+            + "  - id: page-other\n    type: " + PageTrigger.class.getName() + "\n    pageId: home\n    html: nsfile:///other.html\n";
         assertEquals(RouteDeclarations.Status.DUPLICATE_PAGE_PATH, RouteDeclarations.from(flow(declaration)).activation());
         String apiDuplicate = PackagedTriggerMain.declarations()
             + "  - id: api-other\n    type: " + ApiTrigger.class.getName() + "\n    apiId: home\n";
@@ -71,7 +71,7 @@ class RouteDeclarationsTest {
     // Historical P0 ID retained; P2 replaces the old limit rejection with activation.
     void p0LimitRejectsMultipleDeclarationsWithoutRejectingTheModelSnapshot() {
         String declaration = PackagedTriggerMain.declarations()
-            + "  - id: page-other\n    type: " + PageTrigger.class.getName() + "\n    pageId: other\n    schema: nsfile:///other.json\n"
+            + "  - id: page-other\n    type: " + PageTrigger.class.getName() + "\n    pageId: other\n    html: nsfile:///other.html\n"
             + "  - id: api-other\n    type: " + ApiTrigger.class.getName() + "\n    apiId: other\n";
         RouteDeclarations routes = RouteDeclarations.from(flow(declaration));
         assertEquals(RouteDeclarations.Status.ACTIVE, routes.activation());
@@ -106,11 +106,11 @@ class RouteDeclarationsTest {
         Flow flow = flow(PackagedTriggerMain.declarations());
         RouteDeclarations snapshot = RouteDeclarations.from(flow);
         ((PageTrigger) flow.getTriggers().getFirst()).setPageId("changed");
-        ((PageTrigger) flow.getTriggers().getFirst()).setSchema("nsfile:///changed.json");
+        ((PageTrigger) flow.getTriggers().getFirst()).setHtml("nsfile:///changed.html");
         ((ApiTrigger) flow.getTriggers().get(1)).setApiId("changed");
         ((ApiTrigger) flow.getTriggers().get(1)).setResultOutput("changed");
         assertEquals("home", snapshot.pages().getFirst().pageId());
-        assertEquals("/pages/home.json", snapshot.pages().getFirst().schema().path());
+        assertEquals("/pages/home.html", snapshot.pages().getFirst().html().path());
         assertEquals("home", snapshot.apis().getFirst().apiId());
         assertEquals("response", snapshot.apis().getFirst().resultOutput());
     }

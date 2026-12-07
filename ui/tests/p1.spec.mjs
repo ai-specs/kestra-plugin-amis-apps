@@ -15,7 +15,7 @@ async function setup(page, schema = pageSchema(simpleForm), options = {}) {
   await page.route('**/*', async route => {
     const request = route.request(); const url = new URL(request.url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname === `${prefix}/pages/home`) return route.fulfill({contentType: 'text/html', body: html.replace('__AMIS_BASE__', `${prefix}/`).replace('__AMIS_CSRF__', 'p1-test-transport-csrf').replace('__AMIS_BOOTSTRAP__', JSON.stringify(config))});
+    if (url.pathname === `${prefix}/home`) return route.fulfill({contentType: 'text/html', body: html.replace('__AMIS_BASE__', `${prefix}/`).replace('__AMIS_CSRF__', 'p1-test-transport-csrf').replace('__AMIS_BOOTSTRAP__', JSON.stringify(config))});
     if (url.pathname.startsWith(`${prefix}/assets/`)) return route.fulfill({response: await route.fetch({url: origin + url.pathname.slice(prefix.length)})});
     if (url.pathname === config.schemaUrl) return route.fulfill({json: schema});
     if (url.pathname === api && request.method() === 'POST') {
@@ -31,7 +31,7 @@ async function setup(page, schema = pageSchema(simpleForm), options = {}) {
     }
     return route.continue();
   });
-  await page.goto(`${prefix}/pages/home`);
+  await page.goto(`${prefix}/home`);
   return evidence;
 }
 async function submit(page) {await page.locator('input[name="name"]').fill('CHANGED'); await page.getByRole('button', {name: 'Save changed data', exact: true}).click();}
@@ -123,7 +123,7 @@ for (const [id, leave] of [['refresh', false], ['leave and reenter', true]]) {
   test(`P1 TRANSPORT ${id === 'refresh' ? 'refresh' : 'leave and reenter'} resumes only original GET`, async ({page}) => {
     const e = await setup(page, undefined, {pending: true, hold: true}); await submit(page); await expect(page.getByRole('button', {name: 'Cancel request', exact: true})).toBeVisible();
     await expect.poll(() => e.reads.length).toBeGreaterThan(0);
-    if (leave) {await page.goto('about:blank'); await page.goto(`${prefix}/pages/home`);} else await page.reload();
+    if (leave) {await page.goto('about:blank'); await page.goto(`${prefix}/home`);} else await page.reload();
     await expect(page.getByRole('button', {name: 'Resume result query'})).toBeVisible(); expect(e.writes).toHaveLength(1);
     const before = e.reads.length; await page.getByRole('button', {name: 'Resume result query'}).click(); await expect.poll(() => e.reads.length).toBeGreaterThan(before); expect(e.writes).toHaveLength(1);
   });

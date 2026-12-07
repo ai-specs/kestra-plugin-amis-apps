@@ -65,7 +65,8 @@ public final class AmisPageCatalogController {
                 var item = item(stored.get());
                 if (item != null) items.add(item);
             }
-            return HttpResponse.ok(Map.of("items", items, "total", result.getTotal(), "page", page, "size", size))
+            return HttpResponse.ok(Map.of("items", items, "total", result.getTotal(), "page", page, "size", size,
+                    "catalogEmpty", result.getTotal() == 0))
                 .header("Cache-Control", "no-store");
         } catch (RuntimeException failure) {
             return error(HttpStatus.SERVICE_UNAVAILABLE, "page_catalog_unavailable");
@@ -86,7 +87,11 @@ public final class AmisPageCatalogController {
             Map<String, Object> row = new LinkedHashMap<>();
             row.put("pageId", page.pageId());
             row.put("triggerId", page.triggerId());
-            row.put("path", "/" + declarations.namespace() + "/" + declarations.flowId() + "/pages/" + page.pageId());
+            String prefix = "/" + declarations.namespace() + "/" + declarations.flowId() + "/";
+            String path = page.pageId().equals("index") ? prefix : prefix + page.pageId();
+            row.put("path", path);
+            row.put("aliases", page.pageId().equals("index")
+                ? List.of(prefix, prefix + "index") : List.of(path));
             row.put("available", !page.disabled());
             pages.add(row);
         }

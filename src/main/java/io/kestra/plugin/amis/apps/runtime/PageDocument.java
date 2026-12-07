@@ -11,6 +11,7 @@ import io.micronaut.security.csrf.validator.CsrfTokenValidator;
 import java.util.Objects;
 
 public final class PageDocument {
+    public static final String CONTENT_SECURITY_POLICY = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'";
     private final RuntimeAssets assets;
     private final CsrfConfiguration csrf;
     private final CsrfTokenGenerator<HttpRequest<?>> generator;
@@ -30,7 +31,7 @@ public final class PageDocument {
         if (token == null || token.isBlank()) throw new IllegalStateException("CSRF token generation is unavailable");
         return HttpResponse.ok(render(baseUrl, token, bootstrapJson)).contentType("text/html; charset=utf-8")
             .header("Cache-Control", "no-store")
-            .header("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'self'")
+            .header("Content-Security-Policy", CONTENT_SECURITY_POLICY)
             .cookie(Cookie.of(csrf.getCookieName(), token).path("/").httpOnly(true).secure(request.isSecure()).sameSite(SameSite.Strict));
     }
 

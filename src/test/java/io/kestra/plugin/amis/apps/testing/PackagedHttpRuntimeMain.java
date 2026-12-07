@@ -69,10 +69,10 @@ public final class PackagedHttpRuntimeMain {
             HttpExtensionRouteProviderV1 provider = providers.get(0);
             require(provider.getClass().getProtectionDomain().getCodeSource().getLocation().toURI().equals(testedJar.toUri()), "provider did not load from tested jar");
             require(provider.id().equals("amis-apps"), "unexpected provider id");
-            require(provider.match(HttpMethod.GET, "/company.demo/greeting-app/pages/home").isPresent(), "page route missing");
+            require(provider.match(HttpMethod.GET, "/company.demo/greeting-app/home").isPresent(), "page route missing");
             require(provider.match(HttpMethod.POST, "/company.demo/greeting-app/apis/greet").isPresent(), "API route missing");
             verifyAssets(report);
-            write(report, "disabled=false\nproviderCount=1\nproviderClass=" + provider.getClass().getName() + "\nassets=12\n");
+            write(report, "disabled=false\nproviderCount=1\nproviderClass=" + provider.getClass().getName() + "\nassets=14\n");
         }
     }
 
@@ -82,7 +82,8 @@ public final class PackagedHttpRuntimeMain {
             require(stream != null, "runtime manifest missing");
             var manifest = JacksonMapper.ofJson().readTree(stream);
             require(manifest.size() == 3 && manifest.path("version").intValue() == 1 && manifest.path("entry").asText().equals("index.html"), "runtime manifest header invalid");
-            require(manifest.path("assets").size() == 12 && !manifest.path("assets").has("runtime-manifest.json"), "runtime manifest asset count invalid");
+            require(manifest.path("assets").size() == 14 && !manifest.path("assets").has("runtime-manifest.json")
+                && manifest.path("assets").has("assets/runtime.js") && manifest.path("assets").has("assets/runtime.css"), "runtime manifest asset count invalid");
             for (var entry = manifest.path("assets").fields(); entry.hasNext();) {
                 var descriptor = entry.next();
                 String path = descriptor.getKey();

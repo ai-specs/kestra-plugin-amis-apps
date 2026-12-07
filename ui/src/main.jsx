@@ -29,7 +29,7 @@ import 'amis/lib/helper.css';
 import 'amis/sdk/iconfont.css';
 import {supportedLocales, resolveLocale} from '../.host-sdk/locales.mjs';
 import contract from '../.host-sdk/contract.json';
-import {parseBootstrap} from './runtime.mjs';
+import {deriveBootstrap, parseBootstrap} from './runtime.mjs';
 import {navigatePage} from './navigation.mjs';
 import {createExecutionSession} from './execution-session.mjs';
 import {createPublishedPreferenceAdapter} from './preferences.mjs';
@@ -82,7 +82,9 @@ function App() {
         onChange: next => {setLocale(next.locale); setTheme(next.theme); setSystemDark(media.matches);},
         onError: failure => {setError(failure.message); setState('error');}
       });
-      const config = parseBootstrap(JSON.parse(document.getElementById('amis-bootstrap').textContent), location.origin);
+      const bootstrapNode = document.getElementById('amis-bootstrap');
+      const config = parseBootstrap(bootstrapNode ? JSON.parse(bootstrapNode.textContent)
+        : deriveBootstrap(location, document.querySelector('meta[name="amis-schema"]')?.content), location.origin);
       if (!contract.themes.includes('light') || !contract.themes.includes('dark')) throw new Error('Unsupported SDK theme contract');
       setConfiguration(config);
       const multiple = (config.apiIds?.length ?? 1) > 1;

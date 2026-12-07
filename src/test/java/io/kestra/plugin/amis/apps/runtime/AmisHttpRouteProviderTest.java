@@ -15,7 +15,12 @@ import io.micronaut.http.MutableHttpResponse;
 import io.micronaut.http.ServerHttpRequest;
 import io.micronaut.http.body.CloseableByteBody;
 import io.micronaut.http.exceptions.HttpStatusException;
+import io.micronaut.http.cookie.Cookie;
+import io.micronaut.http.cookie.SameSite;
 import io.micronaut.security.authentication.Authentication;
+import io.micronaut.security.csrf.CsrfConfiguration;
+import io.micronaut.security.csrf.generator.CsrfTokenGenerator;
+import io.micronaut.security.csrf.validator.CsrfTokenValidator;
 import org.junit.jupiter.api.Test;
 import reactor.core.publisher.Mono;
 import reactor.core.publisher.MonoSink;
@@ -41,24 +46,30 @@ class AmisHttpRouteProviderTest {
     @Test
     void matchesPagesSchemasAssetsApisAndPollWithExactMethods() {
         AmisHttpRouteProvider provider = provider(snapshot(flow(false, false)), 2);
-        assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/pages/home", true);
+        assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/home", true);
+        assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/", true);
+        assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/index", true);
         assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/schemas/home", false);
+        assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/schemas/p1/home.json", false);
         assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/assets/index.js", false);
         assertTarget(provider, HttpMethod.HEAD, "/company.demo/greeting-app/assets/index.js", false);
         assertTarget(provider, HttpMethod.POST, "/company.demo/greeting-app/apis/greet", false);
         assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/apis/greet/executions/execution123", false);
-        for (String path : new String[] {"/company.demo/greeting-app/pages/home/", "/company.demo/greeting-app/pages/%68ome",
-            "/company.demo/greeting-app/pages/../home", "/company.demo/greeting-app//pages/home", "/ui/login"}) {
+        for (String path : new String[] {"/company.demo/greeting-app/pages/home", "/company.demo/greeting-app/home/",
+            "/company.demo/greeting-app/%68ome", "/company.demo/greeting-app/../home", "/company.demo/greeting-app//home",
+            "/company.demo/greeting-app", "/company.demo/greeting-app/schemas/home/", "/company.demo/greeting-app/schemas/p1/home",
+            "/company.demo/greeting-app/schemas/../home.json", "/ui/login"}) {
             assertTrue(provider.match(HttpMethod.GET, path).isEmpty(), path);
         }
-        assertTrue(provider.match(HttpMethod.POST, "/company.demo/greeting-app/pages/home").isEmpty());
+        assertTrue(provider.match(HttpMethod.POST, "/company.demo/greeting-app/home").isEmpty());
         assertTrue(provider.match(HttpMethod.GET, "/company.demo/greeting-app/apis/greet").isEmpty());
     }
 
     @Test
     void targetDocumentReturnOnlyAppliesToPages() {
         AmisHttpRouteProvider provider = provider(snapshot(flow(false, false)), 2);
-        assertTrue(provider.match(HttpMethod.GET, "/company.demo/greeting-app/pages/home").orElseThrow().documentReturn());
+        assertTrue(provider.match(HttpMethod.GET, "/company.demo/greeting-app/home").orElseThrow().documentReturn());
+        assertTrue(provider.match(HttpMethod.GET, "/company.demo/greeting-app/").orElseThrow().documentReturn());
         assertFalse(provider.match(HttpMethod.GET, "/company.demo/greeting-app/schemas/home").orElseThrow().documentReturn());
     }
 
@@ -475,33 +486,123 @@ class AmisHttpRouteProviderTest {
         verifyNoInteractions(schemas);
     }
 
-    @Test void p2BootstrapExposesEnabledDeclarationIdsAndRevision() throws Exception {
+    @Test void pageHtmlDispatchServesTheDeclaredDocumentWithCsrfAndRevision() throws Exception {
         String source = "namespace: company.demo\nid: greeting-app\nrevision: 3\ntriggers:\n"
-            + "  - id: first\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: home\n    schema: nsfile:///home.json\n"
-            + "  - id: second\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: detail\n    schema: nsfile:///detail.json\n"
-            + "  - id: hidden\n    type: io.kestra.plugin.amis.apps.ApiTrigger\n    apiId: hidden\n    disabled: true\n"
-            + "  - id: alpha\n    type: io.kestra.plugin.amis.apps.ApiTrigger\n    apiId: alpha\n"
-            + "  - id: beta\n    type: io.kestra.plugin.amis.apps.ApiTrigger\n    apiId: beta\n";
+            + "  - id: page-home\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: home\n    html: nsfile:///home.html\n"
+            + "  - id: page-detail\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: detail\n    html: nsfile:///detail.html\n"
+            + "  - id: api-hidden\n    type: io.kestra.plugin.amis.apps.ApiTrigger\n    apiId: hidden\n    disabled: true\n";
         var selected = snapshot(YamlParser.parse(source, Flow.class));
         var access = mock(PublishedFlowAccess.class);
         when(access.lookupAfterEntry(anyString(), anyString())).thenReturn(selected);
         when(access.withFlowExecutionPermission(any(), eq(selected), any())).thenAnswer(call -> invokeSupplier(call.getArgument(2)));
         var invocation = mock(PublishedFlowInvocation.class);
         when(invocation.finishRequest()).thenReturn(Mono.empty());
-        var documents = mock(PageDocument.class);
-        doReturn(io.micronaut.http.HttpResponse.ok("html")).when(documents).response(any(), anyString(), anyString());
-        var provider = new AmisHttpRouteProvider(access, invocation, mock(PublishedExecutionResults.class), mock(SchemaResolver.class),
-            mock(RuntimeAssets.class), documents, 1);
-        var request = authenticated(HttpRequest.GET("/company.demo/greeting-app/pages/home"));
+        var files = mock(io.kestra.webserver.rbac.FlowNamespaceFileReaderV1.class);
+        var request = authenticated(HttpRequest.GET("/company.demo/greeting-app/home"));
+        var identity = request.getAttribute(io.micronaut.security.filters.SecurityFilter.AUTHENTICATION, Authentication.class).orElseThrow();
+        byte[] html = "<!doctype html><html><head><meta name=\"csrf-token\" content=\"__AMIS_CSRF__\"></head><body>home</body></html>"
+            .getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        when(files.read(same(identity), eq("main"), same(selected.flow()), eq("company.demo"), eq("/home.html"), eq(1_048_576)))
+            .thenReturn(Mono.just(Optional.of(new io.kestra.webserver.rbac.FlowNamespaceFileReaderV1.Content("company.demo", "/home.html", html))));
+        var provider = new AmisHttpRouteProvider(access, invocation, mock(PublishedExecutionResults.class),
+            new PublishedFlowSchemas(files), mock(RuntimeAssets.class), mock(PageDocument.class), htmlDocument(),
+            new PublishedFlowHtml(files), 1);
         var response = Mono.from(provider.handle(request, provider.match(request.getMethod(), request.getPath()).orElseThrow())).block();
-        var captured = org.mockito.ArgumentCaptor.forClass(String.class);
-        verify(documents).response(same(request), eq("/company.demo/greeting-app/"), captured.capture());
-        var bootstrap = new com.fasterxml.jackson.databind.ObjectMapper().readTree(captured.getValue());
-        assertEquals(1, bootstrap.path("version").asInt());
-        assertEquals(3, bootstrap.path("flowRevision").asInt());
-        assertEquals("[\"home\",\"detail\"]", bootstrap.path("pageIds").toString());
-        assertEquals("[\"alpha\",\"beta\"]", bootstrap.path("apiIds").toString());
+        assertEquals(HttpStatus.OK, response.getStatus());
+        String body = new String((byte[]) response.body(), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(body.contains("home"));
+        assertTrue(body.contains("csrf-token"));
+        assertFalse(body.contains("__AMIS_CSRF__"));
+        assertTrue(response.getContentType().orElseThrow().toString().startsWith("text/html"));
+        assertTrue(response.header("Content-Security-Policy").contains("default-src 'self'"));
+        assertEquals("no-store", response.header("Cache-Control"));
+        assertEquals("nosniff", response.header("X-Content-Type-Options"));
         assertEquals("3", response.header("X-AMIS-Flow-Revision"));
+        assertEquals("token", response.getCookies().findCookie("XSRF-TOKEN").orElseThrow().getValue());
+        assertEquals(SameSite.Strict, response.getCookies().findCookie("XSRF-TOKEN").orElseThrow().getSameSite().orElseThrow());
+        verify(files).read(same(identity), eq("main"), same(selected.flow()), eq("company.demo"), eq("/home.html"), eq(1_048_576));
+        verifyNoMoreInteractions(files);
+    }
+
+    @Test void indexPageServesTheFlowRootAndTheIndexAlias() throws Exception {
+        var selected = snapshot(YamlParser.parse("namespace: company.demo\nid: greeting-app\nrevision: 3\ntriggers:\n"
+            + "  - id: page-index\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: index\n    html: nsfile:///index.html\n", Flow.class));
+        var access = mock(PublishedFlowAccess.class);
+        when(access.lookupAfterEntry(anyString(), anyString())).thenReturn(selected);
+        when(access.withFlowExecutionPermission(any(), eq(selected), any())).thenAnswer(call -> invokeSupplier(call.getArgument(2)));
+        var invocation = mock(PublishedFlowInvocation.class);
+        when(invocation.finishRequest()).thenReturn(Mono.empty());
+        var files = mock(io.kestra.webserver.rbac.FlowNamespaceFileReaderV1.class);
+        when(files.read(any(), eq("main"), same(selected.flow()), eq("company.demo"), eq("/index.html"), eq(1_048_576)))
+            .thenReturn(Mono.just(Optional.of(new io.kestra.webserver.rbac.FlowNamespaceFileReaderV1.Content("company.demo", "/index.html",
+                "<html>index</html>".getBytes(java.nio.charset.StandardCharsets.UTF_8)))));
+        var provider = new AmisHttpRouteProvider(access, invocation, mock(PublishedExecutionResults.class),
+            new PublishedFlowSchemas(files), mock(RuntimeAssets.class), mock(PageDocument.class), htmlDocument(),
+            new PublishedFlowHtml(files), 1);
+        for (String path : List.of("/company.demo/greeting-app/", "/company.demo/greeting-app/index")) {
+            var request = authenticated(HttpRequest.GET(path));
+            var response = Mono.from(provider.handle(request, provider.match(request.getMethod(), request.getPath()).orElseThrow())).block();
+            assertEquals(HttpStatus.OK, response.getStatus(), path);
+            assertEquals("<html>index</html>", new String((byte[]) response.body(), java.nio.charset.StandardCharsets.UTF_8), path);
+        }
+    }
+
+    @Test void missingPageUsesTheConfigured404PageAndOtherwiseReturns404() throws Exception {
+        var selected = snapshot(YamlParser.parse("namespace: company.demo\nid: greeting-app\nrevision: 3\ntriggers:\n"
+            + "  - id: page-home\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: home\n    html: nsfile:///home.html\n"
+            + "  - id: page-missing\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: \"404\"\n    html: nsfile:///404.html\n", Flow.class));
+        var access = mock(PublishedFlowAccess.class);
+        when(access.lookupAfterEntry(anyString(), anyString())).thenReturn(selected);
+        when(access.withFlowExecutionPermission(any(), eq(selected), any())).thenAnswer(call -> invokeSupplier(call.getArgument(2)));
+        var invocation = mock(PublishedFlowInvocation.class);
+        when(invocation.finishRequest()).thenReturn(Mono.empty());
+        var files = mock(io.kestra.webserver.rbac.FlowNamespaceFileReaderV1.class);
+        when(files.read(any(), eq("main"), same(selected.flow()), eq("company.demo"), eq("/404.html"), eq(1_048_576)))
+            .thenReturn(Mono.just(Optional.of(new io.kestra.webserver.rbac.FlowNamespaceFileReaderV1.Content("company.demo", "/404.html",
+                "<html>not found</html>".getBytes(java.nio.charset.StandardCharsets.UTF_8)))));
+        var provider = new AmisHttpRouteProvider(access, invocation, mock(PublishedExecutionResults.class),
+            new PublishedFlowSchemas(files), mock(RuntimeAssets.class), mock(PageDocument.class), htmlDocument(),
+            new PublishedFlowHtml(files), 1);
+        var missing = authenticated(HttpRequest.GET("/company.demo/greeting-app/missing"));
+        var response = Mono.from(provider.handle(missing, provider.match(missing.getMethod(), missing.getPath()).orElseThrow())).block();
+        assertEquals(HttpStatus.NOT_FOUND, response.getStatus());
+        assertEquals("<html>not found</html>", new String((byte[]) response.body(), java.nio.charset.StandardCharsets.UTF_8));
+        var direct = authenticated(HttpRequest.GET("/company.demo/greeting-app/404"));
+        var directResponse = Mono.from(provider.handle(direct, provider.match(direct.getMethod(), direct.getPath()).orElseThrow())).block();
+        assertEquals(HttpStatus.OK, directResponse.getStatus());
+        assertEquals("<html>not found</html>", new String((byte[]) directResponse.body(), java.nio.charset.StandardCharsets.UTF_8));
+    }
+
+    @Test void missingHtmlDocumentUsesThe404PageAndMissing404PageReturnsEmpty404() throws Exception {
+        var selected = snapshot(YamlParser.parse("namespace: company.demo\nid: greeting-app\nrevision: 3\ntriggers:\n"
+            + "  - id: page-home\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: home\n    html: nsfile:///home.html\n", Flow.class));
+        var access = mock(PublishedFlowAccess.class);
+        when(access.lookupAfterEntry(anyString(), anyString())).thenReturn(selected);
+        when(access.withFlowExecutionPermission(any(), eq(selected), any())).thenAnswer(call -> invokeSupplier(call.getArgument(2)));
+        var invocation = mock(PublishedFlowInvocation.class);
+        when(invocation.finishRequest()).thenReturn(Mono.empty());
+        var files = mock(io.kestra.webserver.rbac.FlowNamespaceFileReaderV1.class);
+        when(files.read(any(), eq("main"), same(selected.flow()), eq("company.demo"), eq("/home.html"), eq(1_048_576)))
+            .thenReturn(Mono.just(Optional.empty()));
+        var provider = new AmisHttpRouteProvider(access, invocation, mock(PublishedExecutionResults.class),
+            new PublishedFlowSchemas(files), mock(RuntimeAssets.class), mock(PageDocument.class), htmlDocument(),
+            new PublishedFlowHtml(files), 1);
+        var request = authenticated(HttpRequest.GET("/company.demo/greeting-app/home"));
+        assertStatus(HttpStatus.NOT_FOUND, () -> Mono.from(provider.handle(request,
+            provider.match(request.getMethod(), request.getPath()).orElseThrow())).block());
+        verify(files).read(any(), eq("main"), same(selected.flow()), eq("company.demo"), eq("/home.html"), eq(1_048_576));
+        verifyNoMoreInteractions(files);
+    }
+
+    private static HtmlDocument htmlDocument() {
+        CsrfConfiguration csrf = mock(CsrfConfiguration.class);
+        when(csrf.getCookieName()).thenReturn("XSRF-TOKEN");
+        @SuppressWarnings("unchecked")
+        CsrfTokenGenerator<HttpRequest<?>> generator = mock(CsrfTokenGenerator.class);
+        when(generator.generateCsrfToken(any())).thenReturn("token");
+        @SuppressWarnings("unchecked")
+        CsrfTokenValidator<HttpRequest<?>> validator = mock(CsrfTokenValidator.class);
+        return new HtmlDocument(csrf, generator, validator);
     }
 
     private static PublishedFlowAccess.Snapshot snapshot(Flow flow) {
@@ -511,7 +612,7 @@ class AmisHttpRouteProviderTest {
 
     private static Flow flow(boolean sync, boolean disabled) {
         String mode = sync ? "SYNC" : "ASYNC";
-        return new YamlParser().parse("namespace: company.demo\nid: greeting-app\nrevision: 1\ntriggers:\n  - id: page-home\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: home\n    schema: nsfile:///home.json\n  - id: api-greet\n    type: io.kestra.plugin.amis.apps.ApiTrigger\n    apiId: greet\n    mode: " + mode + (sync ? "\n    syncTimeout: PT0.01S" : "") + "\n", Flow.class);
+        return new YamlParser().parse("namespace: company.demo\nid: greeting-app\nrevision: 1\ntriggers:\n  - id: page-home\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: home\n    html: nsfile:///home.html\n  - id: api-greet\n    type: io.kestra.plugin.amis.apps.ApiTrigger\n    apiId: greet\n    mode: " + mode + (sync ? "\n    syncTimeout: PT0.01S" : "") + "\n", Flow.class);
     }
 
     private static AmisHttpRouteProvider provider(PublishedFlowAccess.Snapshot snapshot, int capacity) {

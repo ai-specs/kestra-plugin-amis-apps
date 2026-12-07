@@ -44,10 +44,12 @@ RBAC 提供统一权限策略，部署仓负责正式输入、Compose 和模式 
 ### P0 页面与权限准备
 
 通过宿主 namespace file 管理入口，在 `company.p1` 保存
-[controls.json](examples/p1/controls.json) 的完整内容，目标路径为 `/p1/controls.json`。
-文件路径必须与 Flow 的 `nsfile:///p1/controls.json` 一致。
+[home.html](examples/p1/home.html) 和 [home.json](examples/p1/home.json) 的完整内容，
+目标路径分别为 `/p1/home.html` 和 `/p1/home.json`。
+HTML 文件路径必须与 Flow 的 `html: nsfile:///p1/home.html` 一致；HTML 中的
+`amis-schema` 指向同命名空间的 `/p1/home.json`。
 
-用生产登录访问 `/company.p1/p1-async/pages/home`。保持 Scenario 为 `save`，
+用生产登录访问 `/company.p1/p1-async/home`。保持 Scenario 为 `save`，
 填写 Name、选择 Category，然后点击 **Save changed data**。默认 API 为 ASYNC，
 页面先等待，结果可读后显示 `Saved: <Name>`。其他字段与场景说明见
 [公开示例](docs/examples-and-validation.md#p1-公开示例与独立生产门)。
@@ -72,14 +74,27 @@ schema 可以读取当前或父级文件，不另加文件级授权；编辑管�
 ### 页面
 
 ```text
-GET /{namespace}/{flowId}/pages/{pageId}
+GET /{namespace}/{flowId}/{pageId}
+```
+
+`pageId` 为 `index` 时，同时响应：
+
+```text
+GET /{namespace}/{flowId}/
+GET /{namespace}/{flowId}/index
 ```
 
 示例：
 
 ```text
-http://127.0.0.1:8080/company.p1/p1-async/pages/home
+http://127.0.0.1:8080/company.p1/p1-async/home
 ```
+
+页面是 Flow 命名空间中的 HTML 文档。插件在登录和权限检查通过后原样转发该 HTML；
+HTML 通过同源 `./assets/runtime.js`、`./assets/runtime.css` 加载 AMIS 运行时，并通过
+`<meta name="amis-schema">` 指向同命名空间的独立 JSON schema。页面请求未登录时由宿主
+重定向到登录 URL，登录成功后返回原页面。页面不存在时，如果同一 Flow 声明了 `404` 页面，
+则用该页面作为 404 响应正文；否则返回普通 404。
 
 ### API
 
@@ -102,7 +117,9 @@ http://127.0.0.1:8080/company.p1/p1-async/apis/run
 ```
 
 目录按 Flow 列出该 Flow 通过 `PageTrigger` 声明的全部页面 URL，不包含 API URL。
-点击页面项在新标签页打开；已停用的页面保留在列表中并标记为不可用。
+点击页面项在新标签页打开；已停用的页面保留在列表中并标记为不可用。普通 Flow 不计入
+目录。没有任何 Flow 声明页面时，目录显示创建第一个 Flow 页面的引导，包含 Flow YAML、
+`index.html` 和独立 `index.json` schema 模板。
 
 ### 编辑器
 
@@ -137,8 +154,9 @@ http://127.0.0.1:8080/company.p1/p1-async/editor
 浅色、深色、与系统同步，偏好刷新后保留；返回编辑自动恢复浅色，不改写预览或运行页偏好。
 
 编辑器要求精确 Flow READ 与对应文件管理 READ/LIST/UPDATE，不要求 Flow EXECUTE，
-也不创建 execution。文件管理固定在 URL namespace，无 namespace 下拉，也不再展示或打开
-父级关联资源。保存仅更新当前 namespace 中已存在的 JSON 页面，
+也不创建 execution。编辑器按约定打开 HTML 同名的 `.json` schema（例如
+`nsfile:///p1/home.html` 对应 `/p1/home.json`）。文件管理固定在 URL namespace，
+无 namespace 下拉，也不再展示或打开父级关联资源。保存仅更新当前 namespace 中已存在的 JSON 页面，
 不修改 Flow 声明，不静默另存。冲突保留草稿，必须重新读取后处理。
 Files 面板按 namespace、目录、文件分层显示，只提供筛选与选择，不提供新建文件或
 文件夹按钮。文件创建由 namespace 文件管理入口处理；新文件不会自动成为 Flow 声明的页面。

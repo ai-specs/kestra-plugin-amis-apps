@@ -37,7 +37,7 @@ public final class PackagedTriggerMain {
                 var introspection = BeanIntrospector.SHARED.getIntrospection(model);
                 var properties = introspection.getBeanProperties().stream().map(property -> property.getName()).toList();
                 require(properties.contains(type.equals(PAGE) ? "pageId" : "apiId"), "Introspection omitted identifier");
-                require(properties.contains(type.equals(PAGE) ? "schema" : "syncTimeout"), "Introspection omitted declaration field");
+                require(properties.contains(type.equals(PAGE) ? "html" : "syncTimeout"), "Introspection omitted declaration field");
                 if (type.equals(API)) {
                     require(properties.contains("resultOutput"), "Introspection omitted resultOutput");
                 }
@@ -90,7 +90,7 @@ public final class PackagedTriggerMain {
     }
 
     public static String declarations() {
-        return "triggers:\n  - id: page-home\n    type: " + PAGE + "\n    pageId: home\n    schema: nsfile:///pages/home.json\n"
+        return "triggers:\n  - id: page-home\n    type: " + PAGE + "\n    pageId: home\n    html: nsfile:///pages/home.html\n"
             + "  - id: api-home\n    type: " + API + "\n    apiId: home\n";
     }
 

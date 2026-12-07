@@ -1,11 +1,14 @@
 import {safeUrl} from './runtime.mjs';
 
 export function pageNavigationUrl(config, raw, origin) {
-  if (!config || !Array.isArray(config.pageIds)) throw new Error('Page navigation requires published declarations');
-  const prefix = `/${config.namespace}/${config.flowId}/pages/`;
+  if (!config) throw new Error('Page navigation requires a published Flow');
+  const prefix = `/${config.namespace}/${config.flowId}/`;
   const target = safeUrl(typeof raw === 'string' && /^[A-Za-z0-9_][A-Za-z0-9_-]{0,99}$/.test(raw) ? prefix + raw : raw, origin);
-  const pageId = target.pathname.slice(prefix.length);
-  if (!target.pathname.startsWith(prefix) || !config.pageIds.includes(pageId) || target.pathname !== prefix + pageId) throw new Error('Page navigation is outside the declared Flow');
+  const pageId = target.pathname.startsWith(prefix) ? target.pathname.slice(prefix.length) : '';
+  if (!target.pathname.startsWith(prefix) || !/^[A-Za-z0-9_][A-Za-z0-9_-]{0,99}$/.test(pageId)
+      || target.pathname !== prefix + pageId || (Array.isArray(config.pageIds) && !config.pageIds.includes(pageId))) {
+    throw new Error('Page navigation is outside the declared Flow');
+  }
   return target.href;
 }
 export function navigatePage(config, raw, origin, location, replace = false) {

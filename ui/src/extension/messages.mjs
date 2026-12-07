@@ -14,7 +14,23 @@ const en = Object.freeze({
   active: 'Active',
   partiallyDisabled: 'Partially disabled',
   disabled: 'Disabled',
-  openPage: 'Open page in a new tab'
+  openPage: 'Open page in a new tab',
+  guideTitle: 'Create your first Flow page',
+  guideDescription: 'No Flow declares an AMIS page. A page is an HTML document in the Flow namespace that loads the AMIS runtime and an independent JSON schema. Create the Flow, the HTML document, and the schema, then open the page.',
+  guideNote: 'Replace company.demo and my-app with your namespace and Flow ID. The editor edits the sibling .json schema; the runtime reads the HTML and schema from the same namespace.',
+  guideStep1: '1. Create a Flow',
+  guideStep1Detail: 'The Flow declares a PageTrigger for the HTML document and an ApiTrigger for the page API.',
+  guideStep2: '2. Add index.html',
+  guideStep2Detail: 'Save the HTML document at /index.html in the Flow namespace. It loads the AMIS runtime and points to the schema.',
+  guideStep3: '3. Add index.json',
+  guideStep3Detail: 'Save the AMIS schema at /index.json in the Flow namespace.',
+  guideStep4: '4. Open the page',
+  guideStep4Detail: 'Open /{namespace}/{flowId}/ in a new tab. The page and API use the production login and permissions.',
+  guideCreateFlow: 'Create a Flow',
+  guideManageFiles: 'Manage namespace files',
+  guideCopy: 'Copy',
+  guideCopied: 'Copied',
+  guideCopyFailed: 'Copy failed; select the code manually.'
 })
 
 const zh = Object.freeze({
@@ -33,7 +49,23 @@ const zh = Object.freeze({
   active: '可用',
   partiallyDisabled: '部分停用',
   disabled: '已停用',
-  openPage: '在新标签页打开页面'
+  openPage: '在新标签页打开页面',
+  guideTitle: '创建第一个 Flow 页面',
+  guideDescription: '当前没有 Flow 声明 AMIS 页面。页面是 Flow 命名空间中的 HTML 文档，它加载 AMIS 运行时和独立的 JSON schema。请创建 Flow、HTML 文档和 schema，然后打开页面。',
+  guideNote: '将 company.demo 和 my-app 替换为你的命名空间和 Flow ID。编辑器编辑同名的 .json schema；运行时从同一命名空间读取 HTML 和 schema。',
+  guideStep1: '1. 创建 Flow',
+  guideStep1Detail: 'Flow 声明一个 PageTrigger 对应 HTML 文档，并声明一个 ApiTrigger 对应页面 API。',
+  guideStep2: '2. 添加 index.html',
+  guideStep2Detail: '将 HTML 文档保存到 Flow 命名空间的 /index.html。它加载 AMIS 运行时并指向 schema。',
+  guideStep3: '3. 添加 index.json',
+  guideStep3Detail: '将 AMIS schema 保存到 Flow 命名空间的 /index.json。',
+  guideStep4: '4. 打开页面',
+  guideStep4Detail: '在新标签页打开 /{namespace}/{flowId}/。页面和 API 使用生产登录和权限。',
+  guideCreateFlow: '创建 Flow',
+  guideManageFiles: '管理命名空间文件',
+  guideCopy: '复制',
+  guideCopied: '已复制',
+  guideCopyFailed: '复制失败，请手动选择代码。'
 })
 
 const englishLocales = ['de', 'es', 'fr', 'hi', 'it', 'ja', 'ko', 'pl', 'pt', 'pt_BR', 'ru']

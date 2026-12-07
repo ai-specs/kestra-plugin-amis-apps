@@ -55,7 +55,7 @@ class TriggerModelTest {
     @Test
     void modelsDoNotPermanentlyLimitTheNumberOfDeclarations() {
         String declarations = PackagedTriggerMain.declarations()
-            + "  - id: page-other\n    type: " + PageTrigger.class.getName() + "\n    pageId: other\n    schema: nsfile:///other.json\n"
+            + "  - id: page-other\n    type: " + PageTrigger.class.getName() + "\n    pageId: other\n    html: nsfile:///other.html\n"
             + "  - id: api-other\n    type: " + ApiTrigger.class.getName() + "\n    apiId: other\n";
         Flow flow = parse(declarations);
         assertEquals(4, flow.getTriggers().size());
@@ -64,9 +64,9 @@ class TriggerModelTest {
 
     @Test
     void upstreamTriggerIdValidationIsNotReplacedByBusinessIdRules() {
-        Flow invalid = parse(page("home", "nsfile:///home.json").replace("id: page-home", "id: '../bad'"));
+        Flow invalid = parse(page("home", "nsfile:///home.html").replace("id: page-home", "id: '../bad'"));
         assertThrows(ConstraintViolationException.class, () -> validator.validate(invalid));
-        Flow missing = parse(page("home", "nsfile:///home.json").replace("- id: page-home", "- description: model"));
+        Flow missing = parse(page("home", "nsfile:///home.html").replace("- id: page-home", "- description: model"));
         assertThrows(ConstraintViolationException.class, () -> validator.validate(missing));
     }
 
@@ -99,7 +99,7 @@ class TriggerModelTest {
             assertTrue(definition.path("required").toString().contains(identifier));
             assertFalse(definition.path("properties").has("appName"));
             if (type == PageTrigger.class) {
-                assertTrue(definition.path("required").toString().contains("schema"));
+                assertTrue(definition.path("required").toString().contains("html"));
             } else {
                 assertEquals("ASYNC", definition.path("properties").path("mode").path("default").asText());
                 assertFalse(definition.path("required").toString().contains("mode"));
@@ -116,24 +116,24 @@ class TriggerModelTest {
     @NullAndEmptySource
     @ValueSource(strings = {".", "..", "a/b", "a\\b", "%2e", "%252e", "a?b", "a#b", "a b", "é", "-a"})
     void unsafePageAndApiIdsAreRejectedByModelValidator(String value) throws Exception {
-        rejectField(page(value, "nsfile:///home.json"), "pageId");
+        rejectField(page(value, "nsfile:///home.html"), "pageId");
         rejectField(api(value, ""), "apiId");
     }
 
     @ParameterizedTest
     @NullAndEmptySource
-    @ValueSource(strings = {"https://host/page.json", "nsfile://sibling/page.json", "nsfile:/page.json",
-        "nsfile:////page.json", "nsfile:///../page.json", "nsfile:///a/./page.json", "nsfile:///%2e%2e/page.json",
-        "nsfile:///%252e%252e/page.json", "nsfile:///a%2fb.json", "nsfile:///a\\b.json", "nsfile:///a//b.json",
-        "nsfile:///page.json?namespace=other", "nsfile:///page.json#x", "nsfile:///page.yaml", "nsfile:///页.json"})
+    @ValueSource(strings = {"https://host/page.html", "nsfile://sibling/page.html", "nsfile:/page.html",
+        "nsfile:////page.html", "nsfile:///../page.html", "nsfile:///a/./page.html", "nsfile:///%2e%2e/page.html",
+        "nsfile:///%252e%252e/page.html", "nsfile:///a%2fb.html", "nsfile:///a\\b.html", "nsfile:///a//b.html",
+        "nsfile:///page.html?namespace=other", "nsfile:///page.html#x", "nsfile:///page.yaml", "nsfile:///page.json", "nsfile:///页.html"})
     void unsafeSchemaReferencesAreRejectedByModelValidator(String value) throws Exception {
-        rejectField(page("home", value), "schema");
+        rejectField(page("home", value), "html");
     }
 
     @Test
     void missingRequiredFieldsFailEvenThoughJacksonCanConstructTheModel() throws Exception {
-        rejectField(page("home", "nsfile:///home.json").replace("    pageId: \"home\"\n", ""), "pageId");
-        rejectField(page("home", "nsfile:///home.json").replace("    schema: \"nsfile:///home.json\"\n", ""), "schema");
+        rejectField(page("home", "nsfile:///home.html").replace("    pageId: \"home\"\n", ""), "pageId");
+        rejectField(page("home", "nsfile:///home.html").replace("    html: \"nsfile:///home.html\"\n", ""), "html");
         rejectField(api("save", "").replace("    apiId: \"save\"\n", ""), "apiId");
         rejectField(api("save", "    mode: null\n"), "mode");
     }
@@ -141,7 +141,7 @@ class TriggerModelTest {
     @ParameterizedTest
     @ValueSource(strings = {"    appName: legacy\n", "    unexpectedField: true\n", "    maxConcurrency: 2\n"})
     void unknownPropertiesAreRejectedByTheRealStrictYamlParser(String extra) {
-        assertThrows(ConstraintViolationException.class, () -> parse(page("home", "nsfile:///home.json") + extra));
+        assertThrows(ConstraintViolationException.class, () -> parse(page("home", "nsfile:///home.html") + extra));
         assertThrows(ConstraintViolationException.class, () -> parse(api("save", extra)));
     }
 
@@ -196,17 +196,29 @@ class TriggerModelTest {
         assertThrows(ConstraintViolationException.class, () -> parse(api("save", extra)));
     }
 
-    @Test
-    void declarationLengthBoundsAreValidatedThroughTheDomainParser() throws Exception {
-        assertDoesNotThrow(() -> validator.validate(parse(page("a".repeat(100), "nsfile:///home.json"))));
-        rejectField(page("a".repeat(101), "nsfile:///home.json"), "pageId");
-        rejectField(api("a".repeat(101), ""), "apiId");
-        rejectField(page("home", "nsfile:///" + "a".repeat(129) + ".json"), "schema");
+    @ParameterizedTest
+    @ValueSource(strings = {"apis", "assets", "schemas", "editor", "editor-api", "editor-assets", "pages"})
+    void reservedRouteIdentifiersAreRejectedAsPageIds(String pageId) throws Exception {
+        rejectField(page(pageId, "nsfile:///home.html"), "pageId");
     }
 
-    private static String page(String pageId, String schema) {
+    @ParameterizedTest
+    @ValueSource(strings = {"index", "404"})
+    void indexAndNotFoundPageIdsAreAccepted(String pageId) {
+        assertDoesNotThrow(() -> validator.validate(parse(page(pageId, "nsfile:///" + pageId + ".html"))));
+    }
+
+    @Test
+    void declarationLengthBoundsAreValidatedThroughTheDomainParser() throws Exception {
+        assertDoesNotThrow(() -> validator.validate(parse(page("a".repeat(100), "nsfile:///home.html"))));
+        rejectField(page("a".repeat(101), "nsfile:///home.html"), "pageId");
+        rejectField(api("a".repeat(101), ""), "apiId");
+        rejectField(page("home", "nsfile:///" + "a".repeat(129) + ".html"), "html");
+    }
+
+    private static String page(String pageId, String html) {
         return "triggers:\n  - id: page-home\n    type: " + PageTrigger.class.getName() + "\n    pageId: " + json(pageId)
-            + "\n    schema: " + json(schema) + "\n";
+            + "\n    html: " + json(html) + "\n";
     }
 
     private static String api(String apiId, String extra) {

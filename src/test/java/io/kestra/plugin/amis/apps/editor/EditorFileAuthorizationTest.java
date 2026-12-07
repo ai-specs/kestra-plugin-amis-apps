@@ -69,7 +69,7 @@ class EditorFileAuthorizationTest {
               - id: page-home
                 type: io.kestra.plugin.amis.apps.PageTrigger
                 pageId: home
-                schema: nsfile:///home.json
+                html: nsfile:///home.html
             """,Flow.class);
         return new PublishedFlowAccess.Snapshot(
             ProcessedFlow.of(io.kestra.core.services.FlowParsingService.toFlowWithSource(flow)),

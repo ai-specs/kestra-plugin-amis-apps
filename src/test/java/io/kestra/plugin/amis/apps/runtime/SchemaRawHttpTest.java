@@ -47,7 +47,7 @@ class SchemaRawHttpTest {
         var source = new AtomicReference<>(first);
         Flow flow = YamlParser.parse("namespace: company.demo\nid: greeting-app\nrevision: 7\ntriggers:\n"
             + "  - id: invokeAlpha\n    type: io.kestra.plugin.amis.apps.ApiTrigger\n    apiId: alpha\n"
-            + "  - id: page-home\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: home\n    schema: nsfile:///home.json\n", Flow.class);
+            + "  - id: page-home\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: home\n    html: nsfile:///home.html\n", Flow.class);
         var snapshot = new PublishedFlowAccess.Snapshot(ProcessedFlow.of(io.kestra.core.services.FlowParsingService.toFlowWithSource(flow)), RouteDeclarations.from(flow));
         var access = mock(PublishedFlowAccess.class);
         when(access.lookupAfterEntry("company.demo", "greeting-app")).thenReturn(snapshot);

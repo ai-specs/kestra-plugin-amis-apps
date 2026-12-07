@@ -4,40 +4,46 @@
     {
       "id": "p1-async",
       "flow": "examples/p1/p1-async.yaml",
-      "schema": "examples/p1/controls.json",
-      "namespaceFile": "/p1/controls.json",
+      "schema": "examples/p1/home.json",
+      "namespaceFile": "/p1/home.json",
       "namespace": "company.p1",
       "flowId": "p1-async",
       "pageId": "home",
       "apiId": "run",
       "resultOutput": "response",
-      "mode": "ASYNC"
+      "mode": "ASYNC",
+      "html": "examples/p1/home.html",
+      "htmlNamespaceFile": "/p1/home.html"
     },
     {
       "id": "p1-sync",
       "flow": "examples/p1/p1-sync.yaml",
-      "schema": "examples/p1/controls.json",
-      "namespaceFile": "/p1/controls.json",
+      "schema": "examples/p1/home.json",
+      "namespaceFile": "/p1/home.json",
       "namespace": "company.p1",
       "flowId": "p1-sync",
       "pageId": "home",
       "apiId": "run",
       "resultOutput": "response",
       "mode": "SYNC",
-      "syncTimeout": "PT10S"
+      "syncTimeout": "PT10S",
+      "html": "examples/p1/home.html",
+      "htmlNamespaceFile": "/p1/home.html"
     },
     {
       "id": "p1-sync-expiry",
       "flow": "examples/p1/p1-sync-expiry.yaml",
-      "schema": "examples/p1/controls.json",
-      "namespaceFile": "/p1/controls.json",
+      "schema": "examples/p1/home.json",
+      "namespaceFile": "/p1/home.json",
       "namespace": "company.p1",
       "flowId": "p1-sync-expiry",
       "pageId": "home",
       "apiId": "run",
       "resultOutput": "response",
       "mode": "SYNC",
-      "syncTimeout": "PT0.25S"
+      "syncTimeout": "PT0.25S",
+      "html": "examples/p1/home.html",
+      "htmlNamespaceFile": "/p1/home.html"
     },
     {
       "id": "p1-query",
@@ -49,7 +55,9 @@
       "pageId": "home",
       "apiId": "run",
       "resultOutput": "response",
-      "mode": "ASYNC"
+      "mode": "ASYNC",
+      "html": "examples/p1/query.html",
+      "htmlNamespaceFile": "/p1/query.html"
     },
     {
       "id": "p1-init",
@@ -61,7 +69,9 @@
       "pageId": "home",
       "apiId": "run",
       "resultOutput": "response",
-      "mode": "ASYNC"
+      "mode": "ASYNC",
+      "html": "examples/p1/init.html",
+      "htmlNamespaceFile": "/p1/init.html"
     },
     {
       "id": "p1-conditional",
@@ -73,7 +83,9 @@
       "pageId": "home",
       "apiId": "run",
       "resultOutput": "response",
-      "mode": "ASYNC"
+      "mode": "ASYNC",
+      "html": "examples/p1/conditional.html",
+      "htmlNamespaceFile": "/p1/conditional.html"
     },
     {
       "id": "p1-dialog",
@@ -85,7 +97,9 @@
       "pageId": "home",
       "apiId": "run",
       "resultOutput": "response",
-      "mode": "ASYNC"
+      "mode": "ASYNC",
+      "html": "examples/p1/dialog.html",
+      "htmlNamespaceFile": "/p1/dialog.html"
     }
   ],
   "actions": [

@@ -10,15 +10,15 @@ import jakarta.validation.constraints.NotBlank;
 @Introspected
 @Plugin
 @ValidAppDeclaration
-@Schema(title = "AMIS page declaration model; no HTTP or execution runtime")
+@Schema(title = "AMIS page declaration model; serves a namespace HTML document")
 public final class PageTrigger extends AbstractTrigger {
     @NotBlank
     @Schema(title = "Page identifier within the owning Flow", pattern = "[A-Za-z0-9_][A-Za-z0-9_-]{0,99}")
     private String pageId;
 
     @NotBlank
-    @Schema(title = "Canonical nsfile:/// JSON schema reference")
-    private String schema;
+    @Schema(title = "Canonical nsfile:/// HTML document reference")
+    private String html;
 
     public PageTrigger() { }
 
@@ -30,11 +30,11 @@ public final class PageTrigger extends AbstractTrigger {
         this.pageId = pageId;
     }
 
-    public String getSchema() {
-        return schema;
+    public String getHtml() {
+        return html;
     }
 
-    public void setSchema(String schema) {
-        this.schema = schema;
+    public void setHtml(String html) {
+        this.html = html;
     }
 }

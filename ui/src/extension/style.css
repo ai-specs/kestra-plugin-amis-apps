@@ -152,3 +152,115 @@
     flex: 1 1 auto;
   }
 }
+
+/* Empty catalog guide */
+.amis-apps-guide {
+  border: 1px solid var(--ks-border-subtle, var(--kel-border-color));
+  border-radius: var(--ks-radius-md, var(--kel-border-radius-base));
+  background: var(--ks-bg-overlay, var(--kel-bg-color-overlay));
+  padding: 1.25rem;
+  margin-top: .75rem;
+}
+.amis-guide-heading h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  line-height: 1.4;
+}
+.amis-guide-heading p,
+.amis-guide-steps p {
+  margin: .35rem 0 0;
+  color: var(--kel-text-color-secondary);
+  font-size: .875rem;
+  line-height: 1.55;
+}
+.amis-guide-note {
+  padding: .5rem .625rem;
+  border-left: 3px solid var(--kel-color-primary);
+  background: var(--kel-fill-color-light);
+  border-radius: 0 var(--ks-radius-sm, 4px) var(--ks-radius-sm, 4px) 0;
+}
+.amis-guide-steps {
+  margin: 1rem 0 0;
+  padding-left: 1.25rem;
+  display: grid;
+  gap: .65rem;
+}
+.amis-guide-steps strong {
+  font-size: .9rem;
+}
+.amis-guide-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-top: 1rem;
+}
+.amis-guide-actions .kel-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 2rem;
+  padding: .3rem .75rem;
+  border: 1px solid var(--ks-border-strong);
+  border-radius: var(--ks-radius-sm);
+  background: var(--ks-bg-overlay);
+  color: var(--ks-text-primary);
+  font: inherit;
+  text-decoration: none;
+  cursor: pointer;
+}
+.amis-guide-actions .kel-button:hover {
+  background: var(--ks-bg-hover);
+}
+.amis-guide-actions .kel-button:focus-visible {
+  outline: 2px solid var(--kel-color-primary);
+  outline-offset: 2px;
+}
+.amis-guide-code {
+  display: grid;
+  gap: .75rem;
+  margin-top: 1rem;
+}
+.amis-guide-block {
+  border: 1px solid var(--ks-border-subtle, var(--kel-border-color));
+  border-radius: var(--ks-radius-sm, var(--kel-border-radius-base));
+  overflow: hidden;
+}
+.amis-guide-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  padding: .4rem .625rem;
+  background: var(--kel-fill-color-light);
+  font-size: .8rem;
+  font-weight: 600;
+}
+.amis-guide-block-header .kel-button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 1.75rem;
+  padding: .15rem .5rem;
+  border: 1px solid var(--ks-border-strong);
+  border-radius: var(--ks-radius-sm);
+  background: var(--ks-bg-overlay);
+  color: var(--ks-text-primary);
+  font: inherit;
+  font-size: .75rem;
+  cursor: pointer;
+}
+.amis-guide-block pre {
+  margin: 0;
+  padding: .75rem;
+  max-height: 18rem;
+  overflow: auto;
+  background: var(--ks-bg-surface, var(--kel-bg-color-page));
+  color: var(--ks-text-primary);
+  font-family: var(--ks-font-family-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: .75rem;
+  line-height: 1.5;
+  tab-size: 2;
+}
+.amis-guide-error {
+  color: var(--kel-color-danger);
+  font-size: .875rem;
+  margin: .5rem 0 0;
+}

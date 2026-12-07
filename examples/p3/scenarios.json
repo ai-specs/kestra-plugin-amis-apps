@@ -10,7 +10,9 @@
       "namespaceFile": "/pages/home.json",
       "schema": "home.json",
       "otherNamespaceFile": "/pages/other.json",
-      "otherSchema": "other.json"
+      "otherSchema": "other.json",
+      "html": "home.html",
+      "htmlNamespaceFile": "/pages/home.html"
     }
   ]
 }

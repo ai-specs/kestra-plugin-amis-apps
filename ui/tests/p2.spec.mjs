@@ -1,7 +1,7 @@
 import {test, expect} from '@playwright/test';
 import {readFile} from 'node:fs/promises';
 // Explicit test transport: no production identity, store or authorization proof.
-const origin='http://127.0.0.1:4179',prefix='/company.p2/app',path=id=>prefix+'/pages/'+id;
+const origin='http://127.0.0.1:4179',prefix='/company.p2/app',path=id=>prefix+'/'+id;
 const config={version:1,namespace:'company.p2',flowId:'app',pageId:'home',flowRevision:3,pageIds:['home','detail'],apiIds:['alpha','beta'],schemaUrl:prefix+'/schemas/home',apiBase:prefix+'/apis/',assetBase:prefix+'/assets/',limits:{requestTimeoutMs:1500,pollIntervalMs:100,pollTimeoutMs:1500}};
 const ready=api=>({status:0,resultReady:true,executionId:'exec-'+api,executionState:'SUCCESS',executionUrl:prefix+'/apis/'+api+'/executions/exec-'+api,data:{api,message:api+'-only'}});
 const pending=api=>({...ready(api),resultReady:false,executionState:'PAUSED',data:{}});
@@ -25,7 +25,7 @@ async function setup(page,options={}) {
  const state={hold:true,deny:false,...options};page.on('pageerror',error=>evidence.errors.push(error.message));
  await page.route('**/*',async route=>{
   const request=route.request(),url=new URL(request.url());if(url.origin!==origin)return route.abort();
-  if(url.pathname.startsWith(prefix+'/pages/')) {const id=url.pathname.split('/').at(-1);return route.fulfill({contentType:'text/html',body:html.replace('__AMIS_BASE__',prefix+'/').replace('__AMIS_CSRF__','p2-test-csrf').replace('__AMIS_BOOTSTRAP__',JSON.stringify({...config,pageId:id,schemaUrl:prefix+'/schemas/'+id}))});}
+  if(url.pathname===path('home')||url.pathname===path('detail')) {const id=url.pathname.split('/').at(-1);return route.fulfill({contentType:'text/html',body:html.replace('__AMIS_BASE__',prefix+'/').replace('__AMIS_CSRF__','p2-test-csrf').replace('__AMIS_BOOTSTRAP__',JSON.stringify({...config,pageId:id,schemaUrl:prefix+'/schemas/'+id}))});}
   if(url.pathname.startsWith(prefix+'/assets/'))return route.fulfill({response:await route.fetch({url:origin+url.pathname.slice(prefix.length)})});
   const headers={'X-AMIS-Flow-Revision':'3','X-AMIS-Schema-SHA256':'a'.repeat(64)};
   if(url.pathname.startsWith(prefix+'/schemas/'))return route.fulfill({headers,json:state.services?{type:'page',title:'P2 TEST TRANSPORT',body:['alpha','beta'].map(api=>({type:'service',api:{method:'post',url:api,data:{value:api}},body:{type:'tpl',tpl:api+': ${message}'}}))}:state.busyInput?{...schema,body:[...schema.body,{...form('alpha'),title:'alpha-other',body:[{type:'input-text',name:'value',value:'different'}],actions:[{type:'submit',label:'Submit alpha changed'}]}]}:schema});

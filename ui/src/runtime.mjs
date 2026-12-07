@@ -23,11 +23,34 @@ export function safeUrl(raw, origin) {
   return url;
 }
 
+export function deriveBootstrap(location, schemaUrl) {
+  const parts = String(location?.pathname ?? '').split('/');
+  if (parts.length < 4 || parts[0] !== '') throw new Error('Invalid page URL');
+  const namespace = parts[1], flowId = parts[2];
+  const rest = parts.slice(3);
+  const pageId = rest.length === 1 && rest[0] === '' ? 'index' : rest.length === 1 ? rest[0] : null;
+  if (!namespacePattern.test(namespace) || namespace.length > 150 || !flowIdentifier.test(flowId) || flowId.length > 100
+      || !pageId || !customIdentifier.test(pageId)) throw new Error('Invalid page URL');
+  return {
+    version: 1, namespace, flowId, pageId,
+    schemaUrl: schemaUrl || `./schemas/${pageId}.json`,
+    apiBase: './apis/', assetBase: './assets/',
+    limits: {requestTimeoutMs: 30000, pollIntervalMs: 250, pollTimeoutMs: 300000}
+  };
+}
+
 export function parseBootstrap(value, origin) {
   if (!object(value) || value.version !== 1 || typeof value.namespace !== 'string' || typeof value.flowId !== 'string' || typeof value.pageId !== 'string' ||
       !namespacePattern.test(value.namespace) || value.namespace.length > 150 || !flowIdentifier.test(value.flowId) || value.flowId.length > 100 || !customIdentifier.test(value.pageId)) throw new Error('Invalid bootstrap');
   const prefix = `/${value.namespace}/${value.flowId}`;
-  for (const [field, expected] of Object.entries({schemaUrl: `${prefix}/schemas/${value.pageId}`, apiBase: `${prefix}/apis/`, assetBase: `${prefix}/assets/`})) {
+  const schemaUrl = safeUrl(value.schemaUrl, origin).pathname;
+  const schemaPrefix = `${prefix}/schemas/`;
+  const schemaPath = schemaUrl.startsWith(schemaPrefix) ? schemaUrl.slice(schemaPrefix.length) : '';
+  if (!schemaPath || schemaPath.includes('//') || schemaPath.includes('/.') || schemaPath.startsWith('.')
+      || (!schemaPath.endsWith('.json') && schemaPath.includes('/'))) {
+    throw new Error('Invalid schemaUrl');
+  }
+  for (const [field, expected] of Object.entries({apiBase: `${prefix}/apis/`, assetBase: `${prefix}/assets/`})) {
     if (safeUrl(value[field], origin).pathname !== expected) throw new Error(`Invalid ${field}`);
   }
   const maxima = {requestTimeoutMs: 30000, pollIntervalMs: 10000, pollTimeoutMs: 300000};

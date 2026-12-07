@@ -66,7 +66,7 @@ public final class EditorHandler {
         String prefix="/"+ns+"/"+flow+"/";
         if (kind.equals("editor")) return Mono.fromCallable(() -> {
             var pages=snapshot.declarations().pages().stream().filter(p->!p.disabled())
-                .map(p->Map.of("pageId",p.pageId(),"path",p.schema().path(),"url",prefix+"pages/"+p.pageId())).toList();
+                .map(p->Map.of("pageId",p.pageId(),"path",p.html().schema().path(),"url",p.pageId().equals("index")?prefix:prefix+p.pageId())).toList();
             var previewAsset=assets.asset("assets/preview.js").orElseThrow(()->new IllegalStateException("Preview asset is missing"));
             String previewHash=java.util.Base64.getEncoder().encodeToString(java.util.HexFormat.of().parseHex(previewAsset.sha256()));
             String host=request.getHeaders().get("Host");

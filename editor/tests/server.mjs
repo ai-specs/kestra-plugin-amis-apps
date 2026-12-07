@@ -45,14 +45,14 @@ createServer(async(request,response)=>{
     let path,assetRoot=root;
     if(url.pathname.endsWith('/editor'))path='index.html';
     else if(url.pathname.includes('/editor-assets/'))path='assets/'+url.pathname.split('/editor-assets/')[1];
-    else if(url.pathname==='/company.team/app/pages/home'){path='index.html';assetRoot=runtimeRoot;}
+    else if(url.pathname==='/company.team/app/home'){path='index.html';assetRoot=runtimeRoot;}
     else if(url.pathname.includes('/assets/')){path='assets/'+url.pathname.split('/assets/')[1];assetRoot=runtimeRoot;}
     else {response.statusCode=404;response.end();return;}
     if(path.includes('..')||path.includes('%'))throw Error('Unsafe path');
     let bytes=await readFile(resolve(assetRoot,path));
     if(path==='index.html'&&assetRoot===runtimeRoot){const bootstrap={version:1,namespace:'company.team',flowId:'app',pageId:'home',schemaUrl:'/company.team/app/schemas/home',apiBase:'/company.team/app/apis/',assetBase:'/company.team/app/assets/',limits:{requestTimeoutMs:3000,pollIntervalMs:100,pollTimeoutMs:1000}};bytes=bytes.toString().replace('__AMIS_BASE__','/company.team/app/').replace('__AMIS_CSRF__','test-transport-csrf').replace('__AMIS_BOOTSTRAP__',JSON.stringify(bootstrap));}
     if(path==='index.html'&&assetRoot===root){
-      const bootstrap={version:1,namespace:'company.team',flowId:'app',pages:[{pageId:'home',path:'/page.json',url:'/company.team/app/pages/home'}],apiBase:'/company.team/app/editor-api/'};
+      const bootstrap={version:1,namespace:'company.team',flowId:'app',pages:[{pageId:'home',path:'/page.json',url:'/company.team/app/home'}],apiBase:'/company.team/app/editor-api/'};
       bytes=bytes.toString().replace('__AMIS_BASE__','/company.team/app/').replace('__AMIS_CSRF__','test-transport-csrf').replace('__AMIS_BOOTSTRAP__',JSON.stringify(bootstrap));
       const previewHash=createHash('sha256').update(await readFile(resolve(root,'assets/preview.js'))).digest('base64');
       const imageAssets=`http://${request.headers.host}/company.team/app/editor-assets/`;

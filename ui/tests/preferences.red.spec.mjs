@@ -10,12 +10,12 @@ test.beforeEach(async ({page}) => {
   await page.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== 'http://127.0.0.1:4177') return route.abort();
-    if (url.pathname === `${prefix}/pages/home`) return route.fulfill({contentType: 'text/html', body: html.replace('__AMIS_BASE__', `${prefix}/`).replace('__AMIS_CSRF__', 'test-only-csrf').replace('__AMIS_BOOTSTRAP__', JSON.stringify(config))});
+    if (url.pathname === `${prefix}/home`) return route.fulfill({contentType: 'text/html', body: html.replace('__AMIS_BASE__', `${prefix}/`).replace('__AMIS_CSRF__', 'test-only-csrf').replace('__AMIS_BOOTSTRAP__', JSON.stringify(config))});
     if (url.pathname === config.schemaUrl) return route.fulfill({json: {type: 'page', title: 'TEST TRANSPORT — FORMAL PREFERENCES CONTRACT', body: {type: 'tpl', tpl: 'Real AMIS preference regression'}}});
     if (url.pathname.startsWith(`${prefix}/assets/`)) return route.fulfill({response: await route.fetch({url: `http://127.0.0.1:4177${url.pathname.slice(prefix.length)}`})});
     return route.continue();
   });
-  await page.goto(`${prefix}/pages/home`);
+  await page.goto(`${prefix}/home`);
   await expect(page.getByText('Real AMIS preference regression', {exact: true})).toBeVisible();
 });
 

@@ -29,7 +29,26 @@ class P1ExamplesTest {
                     YamlParser.parse(Files.readString(path), java.util.Map.class));
                 assertEquals("JSON", declaration.path("outputs").get(0).path("type").asText());
                 assertTrue(declaration.path("tasks").get(0).path("format").asText().contains("| toJson"));
+                String html = ((PageTrigger) flow.getTriggers().get(0)).getHtml();
+                assertTrue(html.startsWith("nsfile:///p1/") && html.endsWith(".html"), html);
+                Path htmlFile = Path.of("examples/p1").resolve(html.substring("nsfile:///p1/".length()));
+                assertTrue(Files.isRegularFile(htmlFile), htmlFile.toString());
+                Path schemaFile = Path.of("examples/p1").resolve(html.substring("nsfile:///p1/".length())
+                    .replaceFirst("\\.html$", ".json"));
+                assertTrue(Files.isRegularFile(schemaFile), schemaFile.toString());
             }
+        }
+    }
+
+    @Test void p3EditorExampleDeclaresAnHtmlDocumentAndSiblingSchema() throws Exception {
+        DefaultPluginRegistry.getOrCreate();
+        try (var context = new HostModelContext()) {
+            Flow flow = YamlParser.parse(Files.readString(Path.of("examples/p3/app.yaml")), Flow.class);
+            assertDoesNotThrow(() -> context.modelValidator().validate(flow));
+            String html = ((PageTrigger) flow.getTriggers().getFirst()).getHtml();
+            assertEquals("nsfile:///pages/home.html", html);
+            assertTrue(Files.isRegularFile(Path.of("examples/p3/home.html")));
+            assertTrue(Files.isRegularFile(Path.of("examples/p3/home.json")));
         }
     }
 }

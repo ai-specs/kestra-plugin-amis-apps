@@ -16,7 +16,7 @@ const evidenceDirectory = resolve(reports, 'p1-production-evidence');
 await rm(evidenceDirectory,{recursive:true,force:true});
 await mkdir(evidenceDirectory, {recursive: true});
 const apiPath = id => `/company.p1/${id}/apis/run`;
-const pagePath = id => `/company.p1/${id}/pages/home`;
+const pagePath = id => `/company.p1/${id}/home`;
 let requests = []; let responses = []; const pendingResponses = new Set();
 let currentCaseId = 'setup';let currentObservation;
 let consoleErrors = [];let expectedDrop;let expectedHttp;
@@ -213,6 +213,10 @@ try {
     if (!files.has(scenario.namespaceFile)) {
       const upload=await page.request.post(options.baseUrl+`/api/v1/main/namespaces/company.p1/files?path=${encodeURIComponent(scenario.namespaceFile)}`,{headers,multipart:{fileContent:{name:scenario.namespaceFile.split('/').at(-1),mimeType:'application/json',buffer:await readFile(resolve(root,scenario.schema))}}});
       assert.ok(upload.ok(),`Seed namespace file: ${upload.status()}`);files.add(scenario.namespaceFile);
+    }
+    if (!files.has(scenario.htmlNamespaceFile)) {
+      const upload=await page.request.post(options.baseUrl+`/api/v1/main/namespaces/company.p1/files?path=${encodeURIComponent(scenario.htmlNamespaceFile)}`,{headers,multipart:{fileContent:{name:scenario.htmlNamespaceFile.split('/').at(-1),mimeType:'text/html',buffer:await readFile(resolve(root,scenario.html))}}});
+      assert.ok(upload.ok(),`Seed namespace HTML: ${upload.status()}`);files.add(scenario.htmlNamespaceFile);
     }
   }
   await run('P1 PRODUCTION controls persist typed inputs',async evidence=>{

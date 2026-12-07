@@ -68,7 +68,7 @@ triggers:
   - id: page-home
     type: io.kestra.plugin.amis.apps.PageTrigger
     pageId: home
-    schema: nsfile:///p1/init.json
+    html: nsfile:///p1/init.html
   - id: api-run
     type: io.kestra.plugin.amis.apps.ApiTrigger
     apiId: run

@@ -10,12 +10,16 @@
         {
           "pageId": "home",
           "schema": "examples/p2/home.json",
-          "namespaceFile": "/p2/home.json"
+          "namespaceFile": "/p2/home.json",
+          "html": "examples/p2/home.html",
+          "htmlNamespaceFile": "/p2/home.html"
         },
         {
           "pageId": "detail",
           "schema": "examples/p2/detail.json",
-          "namespaceFile": "/p2/detail.json"
+          "namespaceFile": "/p2/detail.json",
+          "html": "examples/p2/detail.html",
+          "htmlNamespaceFile": "/p2/detail.html"
         }
       ],
       "apis": [
@@ -42,12 +46,16 @@
         {
           "pageId": "home",
           "schema": "examples/p2/home.json",
-          "namespaceFile": "/p2/home.json"
+          "namespaceFile": "/p2/home.json",
+          "html": "examples/p2/home.html",
+          "htmlNamespaceFile": "/p2/home.html"
         },
         {
           "pageId": "detail",
           "schema": "examples/p2/detail.json",
-          "namespaceFile": "/p2/detail.json"
+          "namespaceFile": "/p2/detail.json",
+          "html": "examples/p2/detail.html",
+          "htmlNamespaceFile": "/p2/detail.html"
         }
       ],
       "apis": [
@@ -74,12 +82,16 @@
         {
           "pageId": "home",
           "schema": "examples/p2/home.json",
-          "namespaceFile": "/p2/home.json"
+          "namespaceFile": "/p2/home.json",
+          "html": "examples/p2/home.html",
+          "htmlNamespaceFile": "/p2/home.html"
         },
         {
           "pageId": "detail",
           "schema": "examples/p2/detail.json",
-          "namespaceFile": "/p2/detail.json"
+          "namespaceFile": "/p2/detail.json",
+          "html": "examples/p2/detail.html",
+          "htmlNamespaceFile": "/p2/detail.html"
         }
       ],
       "apis": [

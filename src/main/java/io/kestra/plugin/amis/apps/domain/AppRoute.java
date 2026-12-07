@@ -17,14 +17,18 @@ public record AppRoute(String namespace, String flowId, Kind kind, String declar
             throw new IllegalArgumentException("Invalid URL path");
         }
         String[] parts = rawPath.split("/", -1);
-        if (parts.length != 5 || !parts[0].isEmpty()) {
-            throw new IllegalArgumentException("Expected /namespace/flow/pages|apis/id");
+        if (parts.length < 4 || !parts[0].isEmpty()) {
+            throw new IllegalArgumentException("Expected /namespace/flowId/{pageId} or /namespace/flowId/apis/{apiId}");
         }
-        Kind kind = switch (parts[3]) {
-            case "pages" -> Kind.PAGE;
-            case "apis" -> Kind.API;
-            default -> throw new IllegalArgumentException("Invalid route kind");
-        };
-        return new AppRoute(parts[1], parts[2], kind, parts[4]);
+        if (parts.length == 4 && parts[3].isEmpty()) {
+            return new AppRoute(parts[1], parts[2], Kind.PAGE, "index");
+        }
+        if (parts.length == 4) {
+            return new AppRoute(parts[1], parts[2], Kind.PAGE, Identifiers.pageId(parts[3]));
+        }
+        if (parts.length == 5 && parts[3].equals("apis")) {
+            return new AppRoute(parts[1], parts[2], Kind.API, Identifiers.id(parts[4]));
+        }
+        throw new IllegalArgumentException("Invalid application route");
     }
 }

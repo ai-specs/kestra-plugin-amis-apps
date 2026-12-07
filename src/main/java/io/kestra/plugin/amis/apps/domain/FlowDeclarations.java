@@ -27,11 +27,11 @@ public record FlowDeclarations(String namespace, String flowId, List<Page> pages
         }
     }
 
-    public record Page(String id, SchemaReference schema) {
+    public record Page(String id, HtmlReference html) {
         public Page {
             Identifiers.id(id);
-            if (schema == null) {
-                throw new IllegalArgumentException("Missing schema reference");
+            if (html == null) {
+                throw new IllegalArgumentException("Missing HTML reference");
             }
         }
     }

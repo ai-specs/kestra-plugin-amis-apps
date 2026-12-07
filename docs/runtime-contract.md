@@ -8,7 +8,7 @@ P0–P3 是能力演进阶段；P4 是部署仓的生产组合与发布硬化门
 
 ## 声明与范围
 
-- `PageTrigger`：`pageId`、`schema`；schema 使用已定义的安全 `nsfile:///` 引用。
+- `PageTrigger`：`pageId`、`html`；HTML 使用已定义的安全 `nsfile:///` 引用。
 - `ApiTrigger`：`apiId`、`mode`（默认 `ASYNC`）、`syncTimeout`（仅显式 `SYNC`），
   `resultOutput`（默认 `response`，可改为实际 Flow output ID，不是任务 ID 或任务命名规则）。
 - trigger 自身 `id` 沿用宿主规则，与 pageId/apiId 分开。同 Flow 的页面和 API 可以同名，
@@ -22,8 +22,10 @@ P0–P3 是能力演进阶段；P4 是部署仓的生产组合与发布硬化门
 
 | 路径 | 方法 | 结果 |
 |---|---|---|
-| `/{namespace}/{flowId}/pages/{pageId}` | GET | 独立 HTML 文档、同源登录返回目标 |
-| `/{namespace}/{flowId}/schemas/{pageId}` | GET | 完整 AMIS schema JSON，不加 API 数据信封 |
+| `/{namespace}/{flowId}/{pageId}` | GET | Flow 命名空间中的 HTML 文档、同源登录返回目标 |
+| `/{namespace}/{flowId}/`、`/{namespace}/{flowId}/index` | GET | `index` 页面，两个地址返回同一文档 |
+| `/{namespace}/{flowId}/schemas/{path}` | GET | 完整 AMIS schema JSON，不加 API 数据信封 |
+| `/{namespace}/{flowId}/404` | GET | 可选的 404 页面；仅用于页面不存在时的 404 响应正文 |
 | `/{namespace}/{flowId}/assets/{assetPath}` | GET/HEAD | 本扩展构建清单内的固定 hash 资产 |
 | `/{namespace}/{flowId}/apis/{apiId}` | POST | 创建承载 Flow 的 execution，输入为 JSON 对象 |
 | `/{namespace}/{flowId}/apis/{apiId}/executions/{executionId}` | GET | 当前 API 的执行状态和获准结果 |
@@ -31,6 +33,16 @@ P0–P3 是能力演进阶段；P4 是部署仓的生产组合与发布硬化门
 原生路径始终优先。路由身份只来自规范路径，不从 body 或 query 改写。API 不支持匿名，
 也不以 GET 创建 execution。页面、schema、资产、API 和轮询均不能绕过适用的两门链。
 HTML 文档以外的 API/schema/资产不得因为 `Accept: text/html` 成为登录书签。
+
+页面 HTML 由 `PageTrigger.html` 指向的命名空间文件提供。插件在入口能力门和具体 Flow
+执行门通过后读取该文件，并以 `text/html; charset=utf-8` 原样返回；不渲染客户端模板，
+不注入业务 bootstrap。HTML 中的 `__AMIS_CSRF__` 占位符替换为当前 CSRF token，并设置
+`Cache-Control: no-store`、`X-Content-Type-Options: nosniff` 和与运行时相同的 CSP。
+HTML 应使用同源 `./assets/runtime.js`、`./assets/runtime.css` 加载 AMIS 运行时，并通过
+`<meta name="amis-schema">` 指向同命名空间的独立 JSON schema。schema 由
+`/{namespace}/{flowId}/schemas/{path}` 提供；编辑器按约定编辑 HTML 同名的 `.json`
+sibling schema。页面未登录时由宿主重定向到登录 URL 并携带原地址，登录成功后返回原页面。
+页面不存在时，如果同一 Flow 声明了 `404` 页面，则用该页面作为 404 响应正文；否则返回普通 404。
 
 页面 schema 可以使用 `post:greet` 这类裸 API ID；fetcher 按当前 bootstrap.apiBase
 解析后再核对同 Flow 边界，便于复用父级 schema。该便利规则不允许 `../`、原生管理
@@ -73,7 +85,7 @@ API 数据使用 AMIS 信封：`status`（0 成功，非零失败）、`msg`、�
 请求体读取有独立的 `kestra.amis-apps.request-body-timeout`，默认 `PT30S`，维护者可设为
 大于零且不超过 30 秒；超时返回 408，关闭 byteBody/输入流，不提交 execution。此边界防止
 慢速上传在有界字节数之内仍无限占用授权资源，不能仅依赖浏览器取消或连接空闲超时。
-无权的浏览器文档复用宿主拒绝/退出流程；不存在目标仍正常 404。安全响应 no-store；
+无权的浏览器文档复用宿主拒绝/退出流程；页面不存在时优先使用同一 Flow 的 404 页面，没有则正常 404。安全响应 no-store；
 hash 资产可以 private cache，但缓存的资产不提供 schema、API 或结果权限。
 
 ## HTML 与前端资产边界
@@ -250,7 +262,9 @@ revision 变化时409。此规则不表示原子 compare-and-submit，也不撤�
 真实更新验收的观察上限 T 为30秒；观察超限必须判门失败。T 不是宿主激活 SLA，不新增
 运行时5秒 deadline，也不允许在观察窗口内用旧声明 fallback 掩盖不一致。
 
-schema GET 以 `application/json` 返回实际读取并校验后的原始文件字节，提供
+schema GET 以 `application/json` 返回实际读取并校验后的原始文件字节；路径
+`/{namespace}/{flowId}/schemas/{path}` 中的 `path` 是安全的 `.json` 相对路径（也兼容
+不带 `.json` 的单段 pageId）。响应提供
 `X-AMIS-Schema-SHA256`，值为这些实际响应字节的 SHA256 小写十六进制。摘要对应当前
 到父级回溯后实际选中的文件；不是 JSON 重序列化后的摘要。schema 文件可在 Flow revision
 不变时独立更新；下一次 GET 重新读取并观察新摘要。已下载 schema 继续运行，不自动热替换。
@@ -271,8 +285,9 @@ null/scalar/array 返回409；空 object 合法。永久缺值由既有有界浏
 
 ### 同 Flow 导航与逐 API 恢复
 
-页面导航只接受 bootstrap 中启用的 `pageIds`。目标可为裸 pageId，或当前
-`/{namespace}/{flowId}/pages/{pageId}` 的规范同源 URL；跨 Flow、跨 namespace、
+页面导航只接受 bootstrap 中启用的 `pageIds`；运行时从 URL 派生 bootstrap 且未提供
+`pageIds` 时，允许同 Flow 的合法 pageId，由服务端重新校验声明。目标可为裸 pageId，或当前
+`/{namespace}/{flowId}/{pageId}` 的规范同源 URL；跨 Flow、跨 namespace、
 外链、查询串、片段和编码绕过均拒绝。导航使用整文档跳转，不依赖宿主 SPA 路由。
 导航目标仍重新经过生产认证、入口能力门和具体 Flow 执行授权。
 
@@ -299,9 +314,13 @@ CDP failed 与 Playwright failed 必须在 startedAt 至取消后 DOM 内，均�
 ## 页面目录契约
 
 已认证用户可通过 `/ui/main/extensions/amis-apps` 打开页面目录。目录只读取 Flow storage，
-按 Flow 展示其全部 `PageTrigger` 页面路径，不展示 API 路径。列表接口为
+按 Flow 展示其全部 `PageTrigger` 页面路径，不展示 API 路径。`index` 使用
+`/{namespace}/{flowId}/` 作为规范地址，并保留 `/index` 别名；其他页面使用
+`/{namespace}/{flowId}/{pageId}`。列表接口为
 `GET /api/v1/{tenant}/extensions/amis-apps/pages`，继续经过宿主认证，并逐 Flow 复核 READ 权限；
-无权 Flow 不返回页面，停用页面只显示状态，不作为可打开链接。菜单可见性由
+无权 Flow 不返回页面，停用页面只显示状态，不作为可打开链接。没有任何 Flow 声明页面时，
+`catalogEmpty=true`，页面显示创建第一个 Flow 页面的引导（Flow YAML、`index.html`、独立
+`index.json` schema 和宿主创建入口）。菜单可见性由
 `GET /api/v1/main/extensions/amis-apps/capabilities` 返回 `{allowed:true}` 控制，但菜单可见
 不替代列表接口和目标页面的授权检查。
 

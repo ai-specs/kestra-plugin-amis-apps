@@ -8,8 +8,9 @@ export function hostBasePath(context) {
   return apiBase(context).replace(/\/api\/v1\/[A-Za-z0-9_-]+$/, '')
 }
 
+const pagePath = /^\/[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9_-]+)*\/[A-Za-z0-9][A-Za-z0-9._-]*\/(?:[A-Za-z0-9_][A-Za-z0-9_-]{0,99})?$/
 export function pageUrl(context, path) {
-  if (typeof path !== 'string' || !/^\/[a-z0-9][a-z0-9_-]*(?:\.[a-z0-9_-]+)*\/[A-Za-z0-9][A-Za-z0-9._-]*\/pages\/[A-Za-z0-9_][A-Za-z0-9_-]{0,99}$/.test(path)) {
+  if (typeof path !== 'string' || !pagePath.test(path)) {
     throw new Error('Invalid AMIS page path')
   }
   return hostBasePath(context) + path

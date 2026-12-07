@@ -14,8 +14,10 @@ import io.kestra.core.services.WebhookService;
 import io.kestra.webserver.rbac.FlowNamespaceFileReaderV1;
 import io.kestra.core.tenant.TenantService;
 import io.kestra.plugin.amis.apps.domain.ApiConfiguration;
+import io.kestra.plugin.amis.apps.domain.HtmlReference;
 import io.kestra.plugin.amis.apps.domain.Identifiers;
 import io.kestra.plugin.amis.apps.domain.RuntimeLimits;
+import io.kestra.plugin.amis.apps.domain.SchemaReference;
 import io.kestra.webserver.rbac.HttpExtensionRouteProviderV1;
 import io.kestra.webserver.rbac.RbacConfiguration;
 import io.kestra.webserver.rbac.RbacExecutionGate;
@@ -54,8 +56,10 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
     private final PublishedFlowInvocation invocation;
     private final PublishedExecutionResults results;
     private final SchemaLookup schemas;
+    private final HtmlLookup html;
     private final RuntimeAssets assets;
     private final PageDocument documents;
+    private final HtmlDocument htmlDocuments;
     private final JsonInputParser parser = new JsonInputParser(1_048_576, 64);
     private final ObjectMapper mapper = new ObjectMapper();
     private final Semaphore syncCapacity;
@@ -79,6 +83,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         this.results = new PublishedExecutionResults(access, executions, outputService::getOutputs, configuration, gate);
         this.assets = new RuntimeAssets();
         this.documents = new PageDocument(assets, csrf, generator, validator);
+        this.htmlDocuments = new HtmlDocument(csrf, generator, validator);
         var editorAssets = new RuntimeAssets("META-INF/kestra/amis-apps/editor/");
         this.editor = () -> {
             if (!typedGate.isPresent() || !typedGate.isUnique() || !namespaces.isPresent() || !namespaces.isUnique())
@@ -90,6 +95,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
                 new PageDocument(editorAssets, csrf, generator, validator));
         };
         this.schemas = new PublishedFlowSchemas(namespaceFiles)::resolve;
+        this.html = new PublishedFlowHtml(namespaceFiles)::resolve;
         this.syncCapacity = new Semaphore(new RuntimeLimits(maxSyncConcurrency).maxSyncConcurrency());
         this.bodyReadTimeout = checkedBodyTimeout(bodyReadTimeout);
         this.pollTimeoutMs = checkedPollTimeout(pollTimeout);
@@ -107,8 +113,10 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         this.results = Objects.requireNonNull(results);
         Objects.requireNonNull(schemas);
         this.schemas = (identity, snapshot, namespace, uri) -> Mono.fromCallable(() -> schemas.resolve(namespace, uri));
+        this.html = (identity, snapshot, namespace, uri) -> Mono.just(Optional.empty());
         this.assets = Objects.requireNonNull(assets);
         this.documents = Objects.requireNonNull(documents);
+        this.htmlDocuments = null;
         this.syncCapacity = new Semaphore(new RuntimeLimits(maxSyncConcurrency).maxSyncConcurrency());
         this.bodyReadTimeout = checkedBodyTimeout(bodyReadTimeout);
         this.pollTimeoutMs = checkedPollTimeout(Duration.ofMinutes(5));
@@ -120,8 +128,26 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         this.invocation = Objects.requireNonNull(invocation);
         this.results = Objects.requireNonNull(results);
         this.schemas = Objects.requireNonNull(schemas)::resolve;
+        this.html = (identity, snapshot, namespace, uri) -> Mono.just(Optional.empty());
         this.assets = Objects.requireNonNull(assets);
         this.documents = Objects.requireNonNull(documents);
+        this.htmlDocuments = null;
+        this.syncCapacity = new Semaphore(new RuntimeLimits(maxSyncConcurrency).maxSyncConcurrency());
+        this.bodyReadTimeout = Duration.ofSeconds(30);
+        this.pollTimeoutMs = checkedPollTimeout(Duration.ofMinutes(5));
+    }
+
+    AmisHttpRouteProvider(PublishedFlowAccess access, PublishedFlowInvocation invocation, PublishedExecutionResults results,
+        PublishedFlowSchemas schemas, RuntimeAssets assets, PageDocument documents, HtmlDocument htmlDocuments,
+        PublishedFlowHtml html, int maxSyncConcurrency) {
+        this.access = Objects.requireNonNull(access);
+        this.invocation = Objects.requireNonNull(invocation);
+        this.results = Objects.requireNonNull(results);
+        this.schemas = Objects.requireNonNull(schemas)::resolve;
+        this.html = Objects.requireNonNull(html)::resolve;
+        this.assets = Objects.requireNonNull(assets);
+        this.documents = Objects.requireNonNull(documents);
+        this.htmlDocuments = Objects.requireNonNull(htmlDocuments);
         this.syncCapacity = new Semaphore(new RuntimeLimits(maxSyncConcurrency).maxSyncConcurrency());
         this.bodyReadTimeout = Duration.ofSeconds(30);
         this.pollTimeoutMs = checkedPollTimeout(Duration.ofMinutes(5));
@@ -130,6 +156,12 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
     @FunctionalInterface
     private interface SchemaLookup {
         Mono<Optional<SchemaResolver.ResolvedSchema>> resolve(Authentication identity,
+            PublishedFlowAccess.Snapshot snapshot, String namespace, String uri);
+    }
+
+    @FunctionalInterface
+    private interface HtmlLookup {
+        Mono<Optional<byte[]>> resolve(Authentication identity,
             PublishedFlowAccess.Snapshot snapshot, String namespace, String uri);
     }
 
@@ -173,26 +205,20 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
     private Mono<MutableHttpResponse<?>> dispatch(HttpRequest<?> request, Authentication identity, Route route,
                                                  PublishedFlowAccess.Snapshot snapshot) {
         return switch (route.kind()) {
-            case "pages" -> {
-                requirePage(snapshot, route.item());
-                String prefix = "/" + route.namespace() + "/" + route.flowId();
-                var bootstrap = new java.util.LinkedHashMap<String, Object>();
-                bootstrap.put("version", 1);
-                bootstrap.put("namespace", route.namespace());
-                bootstrap.put("flowId", route.flowId());
-                bootstrap.put("pageId", route.item());
-                bootstrap.put("flowRevision", snapshot.declarations().flowRevision());
-                bootstrap.put("pageIds", snapshot.declarations().pages().stream().filter(page -> !page.disabled()).map(RouteDeclarations.Page::pageId).toList());
-                bootstrap.put("apiIds", snapshot.declarations().apis().stream().filter(api -> !api.disabled()).map(RouteDeclarations.Api::apiId).toList());
-                bootstrap.put("schemaUrl", prefix + "/schemas/" + route.item());
-                bootstrap.put("apiBase", prefix + "/apis/");
-                bootstrap.put("assetBase", prefix + "/assets/");
-                bootstrap.put("limits", Map.of("requestTimeoutMs", 30000, "pollIntervalMs", 250, "pollTimeoutMs", pollTimeoutMs));
-                yield Mono.fromCallable(() -> documents.response(request, prefix + "/", mapper.writeValueAsString(bootstrap)));
+            case "page" -> {
+                var selected = snapshot.declarations().page(route.namespace(), route.flowId(), route.item());
+                if (selected.status() != RouteDeclarations.Status.ACTIVE) {
+                    yield notFoundPage(request, identity, snapshot, route);
+                }
+                yield html.resolve(identity, snapshot, route.namespace(), "nsfile://" + selected.declaration().html().path())
+                    .flatMap(content -> content.isPresent()
+                        ? Mono.just(htmlDocuments.ok(request, content.get()))
+                        : notFoundPage(request, identity, snapshot, route));
             }
             case "schemas" -> {
-                var page = requirePage(snapshot, route.item());
-                yield schemas.resolve(identity, snapshot, route.namespace(), "nsfile://" + page.schema().path())
+                String schemaPath = route.item();
+                String uri = "nsfile:///" + (schemaPath.endsWith(".json") ? schemaPath : schemaPath + ".json");
+                yield schemas.resolve(identity, snapshot, route.namespace(), uri)
                     .map(schema -> {
                         var resolved = schema.orElseThrow(() -> failure(HttpStatus.NOT_FOUND));
                         return HttpResponse.ok(resolved.bytes()).header("X-AMIS-Schema-SHA256", resolved.sha256())
@@ -211,6 +237,16 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
             case "apis" -> submit(request, identity, snapshot, route.item());
             default -> Mono.error(failure(HttpStatus.NOT_FOUND));
         };
+    }
+
+    private Mono<MutableHttpResponse<?>> notFoundPage(HttpRequest<?> request, Authentication identity,
+                                                     PublishedFlowAccess.Snapshot snapshot, Route route) {
+        if (route.item().equals("404")) return Mono.error(failure(HttpStatus.NOT_FOUND));
+        var fallback = snapshot.declarations().page(route.namespace(), route.flowId(), "404");
+        if (fallback.status() != RouteDeclarations.Status.ACTIVE) return Mono.error(failure(HttpStatus.NOT_FOUND));
+        return html.resolve(identity, snapshot, route.namespace(), "nsfile://" + fallback.declaration().html().path())
+            .map(content -> content.<MutableHttpResponse<?>>map(bytes -> htmlDocuments.notFound(request, bytes))
+                .orElseGet(() -> HttpResponse.status(HttpStatus.NOT_FOUND)));
     }
 
     private void requireExpectedRevision(HttpRequest<?> request, PublishedFlowAccess.Snapshot snapshot) {
@@ -269,13 +305,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         return HttpResponse.status(HttpStatus.valueOf(value.httpStatus())).body(value).contentType("application/json");
     }
 
-    private static RouteDeclarations.Page requirePage(PublishedFlowAccess.Snapshot snapshot, String pageId) {
-        var selected = snapshot.declarations().page(snapshot.declarations().namespace(), snapshot.declarations().flowId(), pageId);
-        if (selected.status() != RouteDeclarations.Status.ACTIVE) throw failure(HttpStatus.NOT_FOUND);
-        return selected.declaration();
-    }
-
-    private static boolean document(Route route) { return route.kind().equals("pages") || route.kind().equals("editor"); }
+    private static boolean document(Route route) { return route.kind().equals("page") || route.kind().equals("editor"); }
 
     private static Optional<Route> route(HttpMethod method, String path) {
         if (method == null || path == null || path.length() > 1024 || path.contains("%") || path.contains("\\") || path.contains("//")) return Optional.empty();
@@ -283,6 +313,8 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         if (parts.length < 4 || !parts[0].isEmpty()) return Optional.empty();
         try {
             Identifiers.namespace(parts[1]); Identifiers.flowId(parts[2]);
+            if (parts.length == 4 && parts[3].isEmpty() && method == HttpMethod.GET)
+                return Optional.of(new Route(parts[1], parts[2], "page", "index", null));
             String kind = parts[3];
             if (parts.length == 4 && kind.equals("editor") && method == HttpMethod.GET)
                 return Optional.of(new Route(parts[1], parts[2], "editor", "editor", null));
@@ -295,16 +327,35 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
                 ((parts[4].equals("tree") && method == HttpMethod.GET) ||
                  (parts[4].equals("file") && (method == HttpMethod.GET || method == HttpMethod.PUT))))
                 return Optional.of(new Route(parts[1],parts[2],"editor-api/"+parts[4],parts[4],null));
-            if (parts.length < 5) return Optional.empty();
-            if (kind.equals("assets") && (method == HttpMethod.GET || method == HttpMethod.HEAD)) {
+            if (parts.length == 4 && method == HttpMethod.GET) {
+                Identifiers.pageId(kind);
+                return Optional.of(new Route(parts[1], parts[2], "page", kind, null));
+            }
+            if (parts.length >= 5 && kind.equals("schemas") && method == HttpMethod.GET) {
+                String schemaPath = String.join("/", java.util.Arrays.copyOfRange(parts, 4, parts.length));
+                if (schemaPath.isEmpty() || schemaPath.contains("//") || schemaPath.contains("/.") || schemaPath.startsWith("."))
+                    return Optional.empty();
+                if (schemaPath.contains("/")) {
+                    if (!schemaPath.endsWith(".json")) return Optional.empty();
+                    new SchemaReference("/" + schemaPath);
+                } else if (!schemaPath.endsWith(".json")) {
+                    Identifiers.id(schemaPath);
+                } else {
+                    new SchemaReference("/" + schemaPath);
+                }
+                return Optional.of(new Route(parts[1], parts[2], "schemas", schemaPath, null));
+            }
+            if (parts.length >= 5 && kind.equals("assets") && (method == HttpMethod.GET || method == HttpMethod.HEAD)) {
                 String asset = path.substring(("/" + parts[1] + "/" + parts[2] + "/assets/").length());
                 if (asset.isEmpty() || asset.startsWith(".") || asset.contains("/.") || !asset.matches("[A-Za-z0-9_/-]+(?:[.][A-Za-z0-9_-]+)*")) return Optional.empty();
                 return Optional.of(new Route(parts[1], parts[2], kind, asset, null));
             }
-            Identifiers.id(parts[4]);
-            if (parts.length == 5 && ((kind.equals("pages") || kind.equals("schemas")) && method == HttpMethod.GET
-                || kind.equals("apis") && method == HttpMethod.POST)) return Optional.of(new Route(parts[1], parts[2], kind, parts[4], null));
+            if (parts.length == 5 && kind.equals("apis") && method == HttpMethod.POST) {
+                Identifiers.id(parts[4]);
+                return Optional.of(new Route(parts[1], parts[2], kind, parts[4], null));
+            }
             if (parts.length == 7 && kind.equals("apis") && parts[5].equals("executions") && method == HttpMethod.GET) {
+                Identifiers.id(parts[4]);
                 Identifiers.id(parts[6]);
                 return Optional.of(new Route(parts[1], parts[2], "poll", parts[4], parts[6]));
             }

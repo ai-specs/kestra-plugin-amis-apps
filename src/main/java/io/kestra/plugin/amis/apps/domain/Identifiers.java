@@ -1,5 +1,6 @@
 package io.kestra.plugin.amis.apps.domain;
 
+import java.util.Set;
 import java.util.regex.Pattern;
 
 public final class Identifiers {
@@ -7,6 +8,7 @@ public final class Identifiers {
     private static final Pattern FLOW = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9._-]*");
     private static final Pattern OUTPUT = Pattern.compile("^[a-zA-Z0-9][.a-zA-Z0-9_-]*");
     private static final Pattern NAMESPACE = Pattern.compile("^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9_-]+)*");
+    private static final Set<String> RESERVED_PAGE_IDS = Set.of("apis", "assets", "schemas", "editor", "editor-api", "editor-assets", "pages");
 
     private Identifiers() { }
 
@@ -15,6 +17,14 @@ public final class Identifiers {
             throw new IllegalArgumentException("Invalid page/api identifier");
         }
         return value;
+    }
+
+    public static String pageId(String value) {
+        String id = id(value);
+        if (RESERVED_PAGE_IDS.contains(id)) {
+            throw new IllegalArgumentException("Reserved page identifier");
+        }
+        return id;
     }
 
     public static String flowId(String value) {

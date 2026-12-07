@@ -31,7 +31,7 @@ async function setup(page, options = {}) {
     const url = new URL(route.request().url());
     if (route.request().method() === 'POST') networkWrites.push({url: url.href, body: route.request().postData()});
     if (url.origin !== 'http://127.0.0.1:4177') {blocked.push(url.href); return route.abort();}
-    if (url.pathname === `${prefix}/pages/home`) return route.fulfill({contentType: 'text/html', body: html.replace('__AMIS_BASE__', `${prefix}/`).replace('__AMIS_CSRF__', options.csrf ?? 'test-only-csrf').replace('__AMIS_BOOTSTRAP__', JSON.stringify({...config, ...options.config}))});
+    if (url.pathname === `${prefix}/home`) return route.fulfill({contentType: 'text/html', body: html.replace('__AMIS_BASE__', `${prefix}/`).replace('__AMIS_CSRF__', options.csrf ?? 'test-only-csrf').replace('__AMIS_BOOTSTRAP__', JSON.stringify({...config, ...options.config}))});
     if (url.pathname.startsWith(`${prefix}/assets/`)) {
       const response = await route.fetch({url: `http://127.0.0.1:4177${url.pathname.slice(prefix.length)}`});
       return route.fulfill({response});
@@ -55,7 +55,7 @@ async function setup(page, options = {}) {
     if (url.pathname === '/oidc/logout') return route.fulfill({contentType: 'text/html', body: '<h1>TEST TRANSPORT logout target only</h1>'});
     return route.continue();
   });
-  await page.goto(`${prefix}/pages/home`);
+  await page.goto(`${prefix}/home`);
   return evidence;
 }
 async function submit(page, locale = 'en') {

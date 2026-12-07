@@ -7,6 +7,7 @@ import KsTableColumn from '@kestra-io/design-system/components/Data/KsTable/KsTa
 import KsInput from '@kestra-io/design-system/components/Form/KsInput'
 import {apiBase, filterRows, pageUrl, status} from './page-url.mjs'
 import {messagesFor} from './messages.mjs'
+import PageGuide from './PageGuide.vue'
 
 const props = defineProps({context: {type: Object, required: true}})
 const rows = ref([])
@@ -16,8 +17,10 @@ const size = ref(25)
 const search = ref('')
 const loading = ref(false)
 const error = ref('')
+const catalogEmpty = ref(false)
 const text = computed(() => messagesFor(props.context.locale))
 const filtered = computed(() => filterRows(rows.value, search.value))
+const emptyCatalog = computed(() => !loading.value && !error.value && rows.value.length === 0 && catalogEmpty.value)
 const rowKey = row => row.namespace + '/' + row.flowId
 
 async function load() {
@@ -30,9 +33,11 @@ async function load() {
     if (!Array.isArray(body.items) || !Number.isFinite(body.total)) throw new Error('invalid_response')
     rows.value = body.items
     total.value = Number(body.total)
+    catalogEmpty.value = body.catalogEmpty === true || (Number(body.total) === 0 && body.items.length === 0)
   } catch (failure) {
     rows.value = []
     total.value = 0
+    catalogEmpty.value = false
     error.value = failure?.message || 'request_failed'
   } finally {
     loading.value = false
@@ -71,7 +76,8 @@ onMounted(load)
       </div>
     </header>
     <p v-if="error" class="amis-apps-error" role="alert">{{ text.error }} <button class="kel-button kel-button--small" type="button" @click="load">{{ text.retry }}</button></p>
-    <KsTable :data="filtered" :row-key="rowKey" :empty-text="loading ? text.loading : text.noPages" class="amis-apps-table">
+    <PageGuide v-if="emptyCatalog" :context="context" :text="text" />
+    <KsTable v-else :data="filtered" :row-key="rowKey" :empty-text="loading ? text.loading : text.noPages" class="amis-apps-table">
       <KsTableColumn :label="text.namespace" min-width="180">
         <template #default="{row}"><code>{{ row.namespace }}</code></template>
       </KsTableColumn>
