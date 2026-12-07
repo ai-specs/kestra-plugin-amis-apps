@@ -20,7 +20,8 @@
     "P1 TRANSPORT leave and reenter resumes only original GET",
     "P1 TRANSPORT lost submission response prevents implicit retry",
     "P1 TRANSPORT HTTP error is visible without empty success",
-    "P1 TRANSPORT failed execution is visible"
+    "P1 TRANSPORT failed execution is visible",
+    "P1 TRANSPORT forwarded Flow HTML without embedded bootstrap renders and submits"
   ],
   "production": [
     "P1 PRODUCTION controls persist typed inputs",

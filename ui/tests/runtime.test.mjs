@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseBootstrap, safeUrl, validateExecutionUrl, createTransport} from '../src/runtime.mjs';
+import {parseBootstrap, deriveBootstrap, mergeFlowBootstrap, loadFlowBootstrap, safeUrl, validateExecutionUrl, createTransport} from '../src/runtime.mjs';
 const origin = 'https://example.test';
 const config = {version: 1, namespace: 'company._team', flowId: 'example.app', pageId: 'home', schemaUrl: '/company._team/example.app/schemas/home', apiBase: '/company._team/example.app/apis/', assetBase: '/company._team/example.app/assets/', limits: {requestTimeoutMs: 200, pollIntervalMs: 1, pollTimeoutMs: 50}};
 const api = new URL(`${config.apiBase}save`, origin);
@@ -20,6 +20,55 @@ function virtualTimeouts(context) {
 }
 
 test('bootstrap V1 and safe namespace accepted', () => assert.equal(parseBootstrap(config, origin), config));
+// A forwarded Flow HTML page has no embedded bootstrap: production derives it from the page URL
+// and the relative <meta name="amis-schema"> declaration, then validates it like an embedded one.
+const page = (pathname) => ({href: origin + pathname, origin, pathname});
+const derived = (pathname, schemaUrl) => parseBootstrap(deriveBootstrap(page(pathname), schemaUrl), origin);
+test('forwarded HTML page derives the same absolute Flow contract as an embedded bootstrap', () => {
+  const prefix = '/company.p1/p1-async';
+  assert.deepEqual(derived(prefix + '/home', './schemas/p1/home.json'), {version: 1, namespace: 'company.p1', flowId: 'p1-async', pageId: 'home',
+    schemaUrl: prefix + '/schemas/p1/home.json', apiBase: prefix + '/apis/', assetBase: prefix + '/assets/', limits: {requestTimeoutMs: 30000, pollIntervalMs: 250, pollTimeoutMs: 300000}});
+  assert.equal(derived(prefix + '/home').schemaUrl, prefix + '/schemas/home.json');
+});
+test('index page answers both the Flow root URL and /index with the root namespace schema', () => {
+  for (const pathname of ['/company.p1/p1-async/', '/company.p1/p1-async/index']) {
+    const value = derived(pathname); assert.equal(value.pageId, 'index'); assert.equal(value.schemaUrl, '/company.p1/p1-async/schemas/index.json');
+  }
+});
+for (const [label, pathname, schemaUrl] of [
+  ['cross-origin', '/company.p1/p1-async/home', 'https://evil.test/schemas/p1/home.json'],
+  ['Flow-root absolute', '/company.p1/p1-async/home', '/schemas/p1/home.json'],
+  ['parent escape', '/company.p1/p1-async/home', './../other/schemas/p1/home.json'],
+  ['query', '/company.p1/p1-async/home', './schemas/p1/home.json?x=1'],
+  ['fragment', '/company.p1/p1-async/home', './schemas/p1/home.json#x'],
+  ['not a schema path', '/company.p1/p1-async/home', './apis/run'],
+  ['page id with a path', '/company.p1/p1-async/home/', undefined],
+]) test(`forwarded HTML page rejects ${label} bootstrap derivation`, () => assert.throws(() => derived(pathname, schemaUrl)));
+// Production: the forwarded HTML page has no embedded bootstrap, so the URL-derived contract is
+// completed from the Flow's published declarations and server limits before anything else loads.
+const contract = {version: 1, namespace: 'company.p1', flowId: 'p1-async', flowRevision: 4, pageIds: ['home', 'index'], apiIds: ['run'],
+  limits: {requestTimeoutMs: 30000, pollIntervalMs: 250, pollTimeoutMs: 5000}};
+test('forwarded HTML page completes its URL-derived contract from the Flow bootstrap route first', async () => {
+  const urlDerived = deriveBootstrap(page('/company.p1/p1-async/home'), './schemas/p1/home.json'), calls = [];
+  const merged = await loadFlowBootstrap(urlDerived, origin, undefined, async (url, options) => {calls.push({url, options}); return response(contract);});
+  assert.deepEqual(calls.map(call => call.url), ['/company.p1/p1-async/bootstrap']);
+  assert.equal(calls[0].options.method, 'GET'); assert.equal(calls[0].options.redirect, 'error'); assert.equal(calls[0].options.credentials, 'same-origin');
+  assert.deepEqual(merged, {...contract, pageId: 'home', schemaUrl: '/company.p1/p1-async/schemas/p1/home.json', apiBase: '/company.p1/p1-async/apis/', assetBase: '/company.p1/p1-async/assets/'});
+  // The index alias and the Flow root URL address the same declared page.
+  for (const pathname of ['/company.p1/p1-async/', '/company.p1/p1-async/index']) assert.equal(mergeFlowBootstrap(derived(pathname), contract, origin).pageId, 'index');
+});
+for (const [label, change] of [
+  ['another Flow', {flowId: 'other'}], ['another namespace', {namespace: 'company.other'}], ['another version', {version: 2}],
+  ['a page address', {pageId: 'index'}], ['a schema address', {schemaUrl: '/company.p1/p1-async/schemas/index.json'}], ['an API base', {apiBase: '/api/v1/'}],
+  ['an undeclared current page', {pageIds: ['index']}], ['a duplicate declaration', {apiIds: ['run', 'run']}],
+  ['missing declarations', {flowRevision: undefined, pageIds: undefined, apiIds: undefined}], ['an invalid revision', {flowRevision: 0}],
+  ['a raised limit', {limits: {requestTimeoutMs: 30000, pollIntervalMs: 250, pollTimeoutMs: 300001}}],
+]) test(`Flow bootstrap rejects ${label}`, () => assert.throws(() => mergeFlowBootstrap(deriveBootstrap(page('/company.p1/p1-async/home')), {...contract, ...change}, origin)));
+test('Flow bootstrap HTTP failure is visible and never falls back to URL-only defaults', async () => {
+  const urlDerived = deriveBootstrap(page('/company.p1/p1-async/home'));
+  for (const status of [403, 404, 409, 500]) await assert.rejects(loadFlowBootstrap(urlDerived, origin, undefined, async () => response({status: 1}, status)), new RegExp(`HTTP ${status}`));
+  await assert.rejects(loadFlowBootstrap(urlDerived, origin, undefined, async () => new Response('not json', {status: 200, headers: {'Content-Type': 'text/plain'}})));
+});
 test('custom page identifier permits leading underscore', () => assert.equal(parseBootstrap({...config, pageId: '_home', schemaUrl: '/company._team/example.app/schemas/_home'}, origin).pageId, '_home'));
 for (const change of [{version: 2}, {namespace: 'Company'}, {flowId: '../a'}, {pageId: '%61'}, {pageId: 'home.json'}, {pageId: 1}, {schemaUrl: '/other/schema'}, {apiBase: '/api/v1/main/'}, {assetBase: 'https://evil.test/assets/'}, {limits: {...config.limits, pollTimeoutMs: 9999999}}]) {
   test(`reject bootstrap ${JSON.stringify(change)}`, () => assert.throws(() => parseBootstrap({...config, ...change}, origin)));

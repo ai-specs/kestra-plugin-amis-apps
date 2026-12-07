@@ -25,6 +25,7 @@ P0–P3 是能力演进阶段；P4 是部署仓的生产组合与发布硬化门
 | `/{namespace}/{flowId}/{pageId}` | GET | Flow 命名空间中的 HTML 文档、同源登录返回目标 |
 | `/{namespace}/{flowId}/`、`/{namespace}/{flowId}/index` | GET | `index` 页面，两个地址返回同一文档 |
 | `/{namespace}/{flowId}/schemas/{path}` | GET | 完整 AMIS schema JSON，不加 API 数据信封 |
+| `/{namespace}/{flowId}/bootstrap` | GET | 本 Flow 已发布的运行时契约：启用声明与服务器 limits，不含任何地址 |
 | `/{namespace}/{flowId}/404` | GET | 可选的 404 页面；仅用于页面不存在时的 404 响应正文 |
 | `/{namespace}/{flowId}/assets/{assetPath}` | GET/HEAD | 本扩展构建清单内的固定 hash 资产 |
 | `/{namespace}/{flowId}/apis/{apiId}` | POST | 创建承载 Flow 的 execution，输入为 JSON 对象 |
@@ -36,13 +37,24 @@ HTML 文档以外的 API/schema/资产不得因为 `Accept: text/html` 成为登
 
 页面 HTML 由 `PageTrigger.html` 指向的命名空间文件提供。插件在入口能力门和具体 Flow
 执行门通过后读取该文件，并以 `text/html; charset=utf-8` 原样返回；不渲染客户端模板，
-不注入业务 bootstrap。HTML 中的 `__AMIS_CSRF__` 占位符替换为当前 CSRF token，并设置
+不向 HTML 注入 bootstrap 节点。HTML 中的 `__AMIS_CSRF__` 占位符替换为当前 CSRF token，并设置
 `Cache-Control: no-store`、`X-Content-Type-Options: nosniff` 和与运行时相同的 CSP。
 HTML 应使用同源 `./assets/runtime.js`、`./assets/runtime.css` 加载 AMIS 运行时，并通过
 `<meta name="amis-schema">` 指向同命名空间的独立 JSON schema。schema 由
 `/{namespace}/{flowId}/schemas/{path}` 提供；编辑器按约定编辑 HTML 同名的 `.json`
 sibling schema。页面未登录时由宿主重定向到登录 URL 并携带原地址，登录成功后返回原页面。
 页面不存在时，如果同一 Flow 声明了 `404` 页面，则用该页面作为 404 响应正文；否则返回普通 404。
+
+转发的页面 HTML 不内嵌运行时契约。运行时从页面 URL 派生 `namespace`、`flowId`、`pageId`
+（Flow 根地址与 `/index` 均为 `index`），把 `<meta name="amis-schema">` 的相对地址按页面 URL
+解析为 `schemaUrl`，并固定同 Flow 的 `apiBase`、`assetBase`；随后在读取 schema 之前请求
+`/{namespace}/{flowId}/bootstrap`，取得本 Flow 已发布的 `version`、`namespace`、`flowId`、
+`flowRevision`、`pageIds`、`apiIds` 与服务器 `limits`，合并后按 bootstrap V1 校验。契约必须
+与页面 URL 的 namespace/flowId 完全一致，当前 pageId 必须属于启用声明；契约不得携带
+`pageId`、`schemaUrl`、`apiBase`、`assetBase`。任一请求失败、非 JSON、HTTP 错误或校验失败都
+使页面进入错误状态，不回退到仅凭 URL 的默认值。`bootstrap` 是保留 pageId，不能声明为页面。
+该路由与页面经过相同的认证、入口能力门和具体 Flow 执行门，并受 `X-AMIS-Flow-Revision`
+版本比较约束；没有启用页面的 Flow 返回 404。
 
 页面 schema 可以使用 `post:greet` 这类裸 API ID；fetcher 按当前 bootstrap.apiBase
 解析后再核对同 Flow 边界，便于复用父级 schema。该便利规则不允许 `../`、原生管理
@@ -93,11 +105,13 @@ hash 资产可以 private cache，但缓存的资产不提供 schema、API 或�
 固定运行时使用 AMIS 6.13.0；具体完整依赖由独立 lockfile 与构建测试锁定。P0 不包含
 编辑器依赖，不把 React/AMIS 源码或宿主 UI 私有组件复制进扩展。
 
-HTML 模板包含 `__AMIS_BASE__` 占位的同源 base URL、`amis-bootstrap` JSON 数据节点
-及 `csrf-token` meta。后端必须安全转义 JSON/HTML，防止 script 闭合注入。bootstrap V1：
-`version`、`namespace`、`flowId`、`pageId`、`schemaUrl`、`apiBase`、`assetBase`，以及
-有界 `limits`（`requestTimeoutMs`、`pollIntervalMs`、`pollTimeoutMs`）。
+编辑器预览使用的 HTML 模板包含 `__AMIS_BASE__` 占位的同源 base URL、内嵌
+`amis-bootstrap` JSON 数据节点及 `csrf-token` meta；转发的 Flow 页面 HTML 不内嵌该节点，
+而是按上节从 `bootstrap` 路由取得契约。后端必须安全转义 JSON/HTML，防止 script 闭合注入。
+bootstrap V1：`version`、`namespace`、`flowId`、`pageId`、`schemaUrl`、`apiBase`、`assetBase`，
+以及有界 `limits`（`requestTimeoutMs`、`pollIntervalMs`、`pollTimeoutMs`）。
 前端读取并验证这些字段，不读 JWT、不持久化 CSRF/token、不从 URL 获得凭据。
+内嵌 bootstrap 时运行时直接使用；没有内嵌节点时才派生并合并，两条路径的校验相同。
 
 资产由 jar 自身提供，不依赖外部 CDN。构建采用相对资产引用，后端使用安全 base URL
 使文件在对应 Flow 前缀下装载。schema 数据加载后才调用真实 AMIS renderer。
@@ -162,7 +176,7 @@ executionId、承载 Flow、可信 trigger 来源、持久化 inputs/outputs、�
 
 ### P1 报告契约 V1
 
-精确具名 ID 由 `contracts/p1-cases.json` 唯一维护：`transport` 20 项、`production`
+精确具名 ID 由 `contracts/p1-cases.json` 唯一维护：`transport` 21 项、`production`
 16 项。修改清单必须同步实现、checker 和接收方，不得从实际输出自动推导预期。
 
 - `ui/reports/p1-transport.json`：独立 Chromium 控件/协议报告；`scope` 固定为
@@ -190,7 +204,8 @@ executionId、承载 Flow、可信 trigger 来源、持久化 inputs/outputs、�
 
 `kestra.amis-apps.poll-timeout` 是 ISO-8601 Duration，默认 `PT5M`（300000 ms），
 允许范围 `PT0.001S` 至 `PT5M`，小于 1 ms、零、负值、超限和无法解析的配置必须
-拒绝启动。转换到 bootstrap.limits.pollTimeoutMs 时取完整毫秒；不扩大既有最大值。
+拒绝启动。转换到 `bootstrap` 路由返回的 limits.pollTimeoutMs 时取完整毫秒；不扩大既有最大值。
+转发的页面只能从该路由获得此值，运行时内置的 URL 派生默认值会被契约覆盖，不会单独生效。
 本仓独立生产门显式设为 `PT5S`，使用真实 8 秒 Sleep execution 验证超时后查询原
 execution。此参数只停止浏览器等待，不取消 execution，不修改 SYNC 的服务端等待上限。
 
@@ -235,7 +250,8 @@ output 引用该任务的 JSON 字符串。宿主按 JSON 类型解析为对象�
 同一 Flow 可以激活多个页面和 API；同类型规范 ID 必须唯一，trigger id 仍遵守宿主唯一规则。
 禁用单声明只关闭其路径；Flow 禁用或删除仍使其应用入口失败关闭。
 
-页面 bootstrap 保持 `version:1`，增添 `flowRevision`（正整数）、`pageIds`、`apiIds`。
+页面 bootstrap 保持 `version:1`，增添 `flowRevision`（正整数）、`pageIds`、`apiIds`；
+转发的页面从 `bootstrap` 路由取得这三个字段。
 两个 ID 字段是本次 snapshot 中启用声明的规范 ID 字符串数组，按声明顺序排列、精确唯一，
 不包含禁用项。现有单页面/API字段保留。版本1旧客户端可以忽略新增字段。
 
@@ -285,8 +301,8 @@ null/scalar/array 返回409；空 object 合法。永久缺值由既有有界浏
 
 ### 同 Flow 导航与逐 API 恢复
 
-页面导航只接受 bootstrap 中启用的 `pageIds`；运行时从 URL 派生 bootstrap 且未提供
-`pageIds` 时，允许同 Flow 的合法 pageId，由服务端重新校验声明。目标可为裸 pageId，或当前
+页面导航只接受 bootstrap 中启用的 `pageIds`；转发的页面从 `bootstrap` 路由取得该列表。
+仅内嵌 bootstrap 未提供 `pageIds` 时，允许同 Flow 的合法 pageId，由服务端重新校验声明。目标可为裸 pageId，或当前
 `/{namespace}/{flowId}/{pageId}` 的规范同源 URL；跨 Flow、跨 namespace、
 外链、查询串、片段和编码绕过均拒绝。导航使用整文档跳转，不依赖宿主 SPA 路由。
 导航目标仍重新经过生产认证、入口能力门和具体 Flow 执行授权。

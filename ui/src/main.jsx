@@ -29,7 +29,7 @@ import 'amis/lib/helper.css';
 import 'amis/sdk/iconfont.css';
 import {supportedLocales, resolveLocale} from '../.host-sdk/locales.mjs';
 import contract from '../.host-sdk/contract.json';
-import {deriveBootstrap, parseBootstrap} from './runtime.mjs';
+import {deriveBootstrap, parseBootstrap, loadFlowBootstrap} from './runtime.mjs';
 import {navigatePage} from './navigation.mjs';
 import {createExecutionSession} from './execution-session.mjs';
 import {createPublishedPreferenceAdapter} from './preferences.mjs';
@@ -76,30 +76,39 @@ function App() {
     document.addEventListener('click', preventDuplicate, true);
     document.addEventListener('mousedown', preventDuplicate, true);
     document.addEventListener('keydown', preventDuplicate, true);
-    try {
-      preferences.current = createPublishedPreferenceAdapter(contract, {
-        storage: window.localStorage, events: window, media, signal: lifetime.signal,
-        onChange: next => {setLocale(next.locale); setTheme(next.theme); setSystemDark(media.matches);},
-        onError: failure => {setError(failure.message); setState('error');}
-      });
-      const bootstrapNode = document.getElementById('amis-bootstrap');
-      const config = parseBootstrap(bootstrapNode ? JSON.parse(bootstrapNode.textContent)
-        : deriveBootstrap(location, document.querySelector('meta[name="amis-schema"]')?.content), location.origin);
-      if (!contract.themes.includes('light') || !contract.themes.includes('dark')) throw new Error('Unsupported SDK theme contract');
-      setConfiguration(config);
-      const multiple = (config.apiIds?.length ?? 1) > 1;
-      transport.current = createExecutionSession(config, {
-        origin: location.origin,
-        csrf: document.querySelector('meta[name="csrf-token"]')?.content,
-        signal: lifetime.signal,
-        onError: value => {if (!multiple) setError(value);},
-        onRecovery: value => {if (!multiple) setRecovery(value);},
-        onSessions: setSessions,
-        onState: next => {if (!multiple) {executionBusy.current = ['waiting', 'paused'].includes(next); setState(next); if (next === 'waiting') setError('');}}
-      }, window.sessionStorage);
-      transport.current.schema().then(value => {setSchema(value); setState('idle');}).catch(failure => {setError(failure.message); setState('error');});
-    } catch (failure) {setError(failure.message); setState('error');}
-    return () => {document.removeEventListener('click', preventDuplicate, true); document.removeEventListener('mousedown', preventDuplicate, true); document.removeEventListener('keydown', preventDuplicate, true); preferences.current?.dispose(); lifetime.abort();};
+    let disposed = false;
+    (async () => {
+      try {
+        preferences.current = createPublishedPreferenceAdapter(contract, {
+          storage: window.localStorage, events: window, media, signal: lifetime.signal,
+          onChange: next => {setLocale(next.locale); setTheme(next.theme); setSystemDark(media.matches);},
+          onError: failure => {setError(failure.message); setState('error');}
+        });
+        // An embedded bootstrap (editor preview, test transport) is used as is. A forwarded Flow HTML
+        // page has none: its contract is derived from the page URL and completed from the Flow's
+        // published declarations and server limits before any schema or API request is made.
+        const bootstrapNode = document.getElementById('amis-bootstrap');
+        const config = bootstrapNode ? parseBootstrap(JSON.parse(bootstrapNode.textContent), location.origin)
+          : await loadFlowBootstrap(deriveBootstrap(location, document.querySelector('meta[name="amis-schema"]')?.content), location.origin, lifetime.signal);
+        if (disposed) return;
+        if (!contract.themes.includes('light') || !contract.themes.includes('dark')) throw new Error('Unsupported SDK theme contract');
+        setConfiguration(config);
+        const multiple = (config.apiIds?.length ?? 1) > 1;
+        transport.current = createExecutionSession(config, {
+          origin: location.origin,
+          csrf: document.querySelector('meta[name="csrf-token"]')?.content,
+          signal: lifetime.signal,
+          onError: value => {if (!multiple) setError(value);},
+          onRecovery: value => {if (!multiple) setRecovery(value);},
+          onSessions: setSessions,
+          onState: next => {if (!multiple) {executionBusy.current = ['waiting', 'paused'].includes(next); setState(next); if (next === 'waiting') setError('');}}
+        }, window.sessionStorage);
+        const loaded = await transport.current.schema();
+        if (disposed) return;
+        setSchema(loaded); setState('idle');
+      } catch (failure) {if (!disposed) {setError(failure.message); setState('error');}}
+    })();
+    return () => {disposed = true; document.removeEventListener('click', preventDuplicate, true); document.removeEventListener('mousedown', preventDuplicate, true); document.removeEventListener('keydown', preventDuplicate, true); preferences.current?.dispose(); lifetime.abort();};
   }, []);
 
   const renderedPage = React.useMemo(() => schema && renderAmis(schema, {locale: locale === 'zh_CN' ? 'zh-CN' : 'en-US', theme: skin, ...(recoveredData ? {data: recoveredData} : {})}, {

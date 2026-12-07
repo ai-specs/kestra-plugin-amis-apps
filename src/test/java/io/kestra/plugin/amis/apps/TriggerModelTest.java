@@ -197,7 +197,7 @@ class TriggerModelTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = {"apis", "assets", "schemas", "editor", "editor-api", "editor-assets", "pages"})
+    @ValueSource(strings = {"apis", "assets", "schemas", "bootstrap", "editor", "editor-api", "editor-assets", "pages"})
     void reservedRouteIdentifiersAreRejectedAsPageIds(String pageId) throws Exception {
         rejectField(page(pageId, "nsfile:///home.html"), "pageId");
     }

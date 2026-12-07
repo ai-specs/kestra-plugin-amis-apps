@@ -96,6 +96,10 @@ HTML 通过同源 `./assets/runtime.js`、`./assets/runtime.css` 加载 AMIS 运
 重定向到登录 URL，登录成功后返回原页面。页面不存在时，如果同一 Flow 声明了 `404` 页面，
 则用该页面作为 404 响应正文；否则返回普通 404。
 
+页面作者只提供 HTML 和 schema。运行时自动读取同 Flow 的已发布声明（启用页面、API、
+版本和服务器等待上限），不需要在 HTML 中写入这些内容；`apis`、`assets`、`schemas`、
+`bootstrap`、`editor*`、`pages` 是保留的 pageId，不能声明为页面。
+
 ### API
 
 ```text

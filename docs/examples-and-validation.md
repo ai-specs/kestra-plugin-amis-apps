@@ -48,7 +48,7 @@ PostgreSQL 容器并行；创建独占 Compose 项目的单 PG 和单宿主，�
 本地私密配置、密码和宿主原始日志留在 `.work`，不得发布。
 
 精确新增矩阵见 `contracts/p1-cases.json`；报告 schema 见运行时契约。控件 transport
-20 项与生产 execution 16 项分别报告，不能互相替代。publisher 必须验证两份报告、
+21 项与生产 execution 16 项分别报告，不能互相替代。publisher 必须验证两份报告、
 精确 ID、正式输入、实际 jar 及逐项证据 hash，打包 `release/examples/p1/`、
 `release/contracts/p1-cases.json`、`release/ui-reports/p1-transport.json` 与
 `release/ui-reports/p1-production.json`，并由 provenance.files 绑定。

@@ -47,8 +47,10 @@ triggers:
   ASCII 安全路径和小写 `.html` 后缀。模型不读取 HTML 文件，也不解析其内容。
   运行时按约定把 HTML 同名的 `.json` 文件作为 AMIS schema（例如
   `nsfile:///p1/home.html` 对应 `/p1/home.json`）；编辑器编辑该 sibling schema。
-  `pageId` 不得使用保留路由标识 `apis`、`assets`、`schemas`、`editor`、
+  `pageId` 不得使用保留路由标识 `apis`、`assets`、`schemas`、`bootstrap`、`editor`、
   `editor-api`、`editor-assets`、`pages`；`index` 和 `404` 是合法页面 ID。
+  转发的 HTML 不内嵌运行时契约；运行时自动读取同 Flow 的 `bootstrap` 路由取得启用声明
+  与服务器 limits，页面作者只需提供 HTML 和 schema。
 - `ApiTrigger.apiId` 必填。省略 `mode` 时为 `ASYNC`；显式 `mode: null` 或未知枚举拒绝。
   `SYNC` 必须显式声明，`syncTimeout` 使用 ISO-8601 Duration，范围大于零且不超过 `PT30S`。
   ASYNC 不接受非空 `syncTimeout`。配置被校验不表示等待或执行已发生。

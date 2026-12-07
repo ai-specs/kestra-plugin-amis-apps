@@ -49,6 +49,7 @@ class AmisHttpRouteProviderTest {
         assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/home", true);
         assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/", true);
         assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/index", true);
+        assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/bootstrap", false);
         assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/schemas/home", false);
         assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/schemas/p1/home.json", false);
         assertTarget(provider, HttpMethod.GET, "/company.demo/greeting-app/assets/index.js", false);
@@ -62,8 +63,53 @@ class AmisHttpRouteProviderTest {
             assertTrue(provider.match(HttpMethod.GET, path).isEmpty(), path);
         }
         assertTrue(provider.match(HttpMethod.POST, "/company.demo/greeting-app/home").isEmpty());
+        assertTrue(provider.match(HttpMethod.POST, "/company.demo/greeting-app/bootstrap").isEmpty());
         assertTrue(provider.match(HttpMethod.GET, "/company.demo/greeting-app/apis/greet").isEmpty());
     }
+
+    @Test void bootstrapDispatchReturnsPublishedDeclarationsAndServerLimitsWithoutReadingFiles() throws Exception {
+        String source = "namespace: company.demo\nid: greeting-app\nrevision: 7\ntriggers:\n"
+            + "  - id: page-home\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: home\n    html: nsfile:///home.html\n"
+            + "  - id: page-index\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: index\n    html: nsfile:///index.html\n"
+            + "  - id: page-hidden\n    type: io.kestra.plugin.amis.apps.PageTrigger\n    pageId: hidden\n    html: nsfile:///hidden.html\n    disabled: true\n"
+            + "  - id: api-greet\n    type: io.kestra.plugin.amis.apps.ApiTrigger\n    apiId: greet\n"
+            + "  - id: api-hidden\n    type: io.kestra.plugin.amis.apps.ApiTrigger\n    apiId: hidden\n    disabled: true\n";
+        var selected = snapshot(YamlParser.parse(source, Flow.class));
+        var access = mock(PublishedFlowAccess.class);
+        when(access.lookupAfterEntry(anyString(), anyString())).thenReturn(selected);
+        when(access.withFlowExecutionPermission(any(), eq(selected), any())).thenAnswer(call -> invokeSupplier(call.getArgument(2)));
+        var invocation = mock(PublishedFlowInvocation.class);
+        when(invocation.finishRequest()).thenReturn(Mono.empty());
+        var files = mock(io.kestra.webserver.rbac.FlowNamespaceFileReaderV1.class);
+        var provider = new AmisHttpRouteProvider(access, invocation, mock(PublishedExecutionResults.class),
+            new PublishedFlowSchemas(files), mock(RuntimeAssets.class), mock(PageDocument.class), htmlDocument(),
+            new PublishedFlowHtml(files), 1, java.time.Duration.ofSeconds(5));
+        var request = authenticated(HttpRequest.GET("/company.demo/greeting-app/bootstrap"));
+        var response = Mono.from(provider.handle(request, provider.match(request.getMethod(), request.getPath()).orElseThrow())).block();
+        assertEquals(HttpStatus.OK, response.getStatus());
+        assertTrue(response.getContentType().orElseThrow().toString().startsWith("application/json"));
+        assertEquals("no-store", response.header("Cache-Control"));
+        assertEquals("7", response.header("X-AMIS-Flow-Revision"));
+        var body = new com.fasterxml.jackson.databind.ObjectMapper().readTree((String) response.body());
+        assertEquals(1, body.path("version").intValue());
+        assertEquals("company.demo", body.path("namespace").textValue());
+        assertEquals("greeting-app", body.path("flowId").textValue());
+        assertEquals(7, body.path("flowRevision").intValue());
+        assertEquals(List.of("home", "index"), mapper().convertValue(body.path("pageIds"), new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}));
+        assertEquals(List.of("greet"), mapper().convertValue(body.path("apiIds"), new com.fasterxml.jackson.core.type.TypeReference<List<String>>() {}));
+        assertEquals(30_000, body.path("limits").path("requestTimeoutMs").intValue());
+        assertEquals(250, body.path("limits").path("pollIntervalMs").intValue());
+        assertEquals(5_000, body.path("limits").path("pollTimeoutMs").intValue());
+        // The contract carries no page-specific or address-bearing fields: those come from the page URL only.
+        for (String absent : new String[] {"pageId", "schemaUrl", "apiBase", "assetBase"}) assertFalse(body.has(absent), absent);
+        verifyNoInteractions(files);
+        // A stale revision header is refused before any declaration is read.
+        var stale = authenticated(HttpRequest.GET("/company.demo/greeting-app/bootstrap").header("X-AMIS-Flow-Revision", "6"));
+        var conflict = Mono.from(provider.handle(stale, provider.match(stale.getMethod(), stale.getPath()).orElseThrow())).block();
+        assertEquals(HttpStatus.CONFLICT, conflict.getStatus());
+    }
+
+    private static com.fasterxml.jackson.databind.ObjectMapper mapper() { return new com.fasterxml.jackson.databind.ObjectMapper(); }
 
     @Test
     void targetDocumentReturnOnlyAppliesToPages() {

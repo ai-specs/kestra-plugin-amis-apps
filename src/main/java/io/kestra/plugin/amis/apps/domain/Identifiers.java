@@ -8,7 +8,7 @@ public final class Identifiers {
     private static final Pattern FLOW = Pattern.compile("^[a-zA-Z0-9][a-zA-Z0-9._-]*");
     private static final Pattern OUTPUT = Pattern.compile("^[a-zA-Z0-9][.a-zA-Z0-9_-]*");
     private static final Pattern NAMESPACE = Pattern.compile("^[a-z0-9][a-z0-9_-]*(\\.[a-z0-9_-]+)*");
-    private static final Set<String> RESERVED_PAGE_IDS = Set.of("apis", "assets", "schemas", "editor", "editor-api", "editor-assets", "pages");
+    private static final Set<String> RESERVED_PAGE_IDS = Set.of("apis", "assets", "schemas", "bootstrap", "editor", "editor-api", "editor-assets", "pages");
 
     private Identifiers() { }
 

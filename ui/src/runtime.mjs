@@ -23,6 +23,15 @@ export function safeUrl(raw, origin) {
   return url;
 }
 
+function pageBase(location) {
+  if (typeof location?.href === 'string' && location.href) return location.href;
+  const origin = typeof location?.origin === 'string' && location.origin ? location.origin : 'http://localhost';
+  return origin + (typeof location?.pathname === 'string' && location.pathname ? location.pathname : '/');
+}
+
+// A forwarded Flow HTML page carries no embedded bootstrap: the page URL and the
+// <meta name="amis-schema"> declaration are the only inputs. Both are resolved against the page URL
+// so the result is the same absolute same-Flow contract an embedded bootstrap carries.
 export function deriveBootstrap(location, schemaUrl) {
   const parts = String(location?.pathname ?? '').split('/');
   if (parts.length < 4 || parts[0] !== '') throw new Error('Invalid page URL');
@@ -31,12 +40,42 @@ export function deriveBootstrap(location, schemaUrl) {
   const pageId = rest.length === 1 && rest[0] === '' ? 'index' : rest.length === 1 ? rest[0] : null;
   if (!namespacePattern.test(namespace) || namespace.length > 150 || !flowIdentifier.test(flowId) || flowId.length > 100
       || !pageId || !customIdentifier.test(pageId)) throw new Error('Invalid page URL');
+  const prefix = `/${namespace}/${flowId}`;
+  let schemaPath;
+  if (typeof schemaUrl === 'string' && schemaUrl) {
+    let base, resolved;
+    try { base = new URL(pageBase(location)); resolved = new URL(schemaUrl, base); } catch { throw new Error('Invalid schemaUrl'); }
+    if (resolved.origin !== base.origin || resolved.username || resolved.password || resolved.search || resolved.hash) throw new Error('Invalid schemaUrl');
+    schemaPath = resolved.pathname;
+  } else {
+    schemaPath = `${prefix}/schemas/${pageId}.json`;
+  }
   return {
     version: 1, namespace, flowId, pageId,
-    schemaUrl: schemaUrl || `./schemas/${pageId}.json`,
-    apiBase: './apis/', assetBase: './assets/',
+    schemaUrl: schemaPath, apiBase: `${prefix}/apis/`, assetBase: `${prefix}/assets/`,
     limits: {requestTimeoutMs: 30000, pollIntervalMs: 250, pollTimeoutMs: 300000}
   };
+}
+
+export function bootstrapUrl(derived) { return `/${derived.namespace}/${derived.flowId}/bootstrap`; }
+
+// A forwarded Flow HTML page carries no embedded contract. The Flow's published runtime contract
+// (declarations and server limits) is read from the reserved `bootstrap` route of the same Flow and
+// must describe exactly the Flow addressed by the page URL. pageId, schema URL and the asset/API
+// bases stay URL-derived: the contract never carries addresses.
+export function mergeFlowBootstrap(derived, contract, origin) {
+  if (!object(contract) || contract.version !== 1) throw new Error('Invalid Flow runtime contract');
+  if (contract.namespace !== derived.namespace || contract.flowId !== derived.flowId) throw new Error('Flow runtime contract does not match this page');
+  for (const field of ['pageId', 'schemaUrl', 'apiBase', 'assetBase']) if (Object.hasOwn(contract, field)) throw new Error('Flow runtime contract must not carry addresses');
+  return parseBootstrap({...derived, flowRevision: contract.flowRevision, pageIds: contract.pageIds, apiIds: contract.apiIds, limits: contract.limits}, origin);
+}
+
+export async function loadFlowBootstrap(derived, origin, signal, fetchImpl = fetch) {
+  const timeout = AbortSignal.timeout(derived.limits.requestTimeoutMs);
+  const response = await fetchImpl(bootstrapUrl(derived), {method: 'GET', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+    headers: {Accept: 'application/json'}, signal: signal ? AbortSignal.any([signal, timeout]) : timeout});
+  if (!response.ok) {await response.arrayBuffer(); throw new Error(`HTTP ${response.status}`);}
+  return mergeFlowBootstrap(derived, await response.json(), origin);
 }
 
 export function parseBootstrap(value, origin) {

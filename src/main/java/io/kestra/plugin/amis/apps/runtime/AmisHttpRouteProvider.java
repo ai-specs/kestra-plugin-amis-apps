@@ -140,6 +140,13 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
     AmisHttpRouteProvider(PublishedFlowAccess access, PublishedFlowInvocation invocation, PublishedExecutionResults results,
         PublishedFlowSchemas schemas, RuntimeAssets assets, PageDocument documents, HtmlDocument htmlDocuments,
         PublishedFlowHtml html, int maxSyncConcurrency) {
+        this(access, invocation, results, schemas, assets, documents, htmlDocuments, html, maxSyncConcurrency, Duration.ofMinutes(5));
+    }
+
+    AmisHttpRouteProvider(PublishedFlowAccess access, PublishedFlowInvocation invocation, PublishedExecutionResults results,
+        PublishedFlowSchemas schemas, RuntimeAssets assets, PageDocument documents, HtmlDocument htmlDocuments,
+        PublishedFlowHtml html, int maxSyncConcurrency, Duration pollTimeout) {
+        this.pollTimeoutMs = checkedPollTimeout(pollTimeout);
         this.access = Objects.requireNonNull(access);
         this.invocation = Objects.requireNonNull(invocation);
         this.results = Objects.requireNonNull(results);
@@ -150,7 +157,6 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         this.htmlDocuments = Objects.requireNonNull(htmlDocuments);
         this.syncCapacity = new Semaphore(new RuntimeLimits(maxSyncConcurrency).maxSyncConcurrency());
         this.bodyReadTimeout = Duration.ofSeconds(30);
-        this.pollTimeoutMs = checkedPollTimeout(Duration.ofMinutes(5));
     }
 
     @FunctionalInterface
@@ -215,6 +221,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
                         ? Mono.just(htmlDocuments.ok(request, content.get()))
                         : notFoundPage(request, identity, snapshot, route));
             }
+            case "bootstrap" -> Mono.just(HttpResponse.ok(bootstrap(snapshot, route)).contentType("application/json"));
             case "schemas" -> {
                 String schemaPath = route.item();
                 String uri = "nsfile:///" + (schemaPath.endsWith(".json") ? schemaPath : schemaPath + ".json");
@@ -237,6 +244,26 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
             case "apis" -> submit(request, identity, snapshot, route.item());
             default -> Mono.error(failure(HttpStatus.NOT_FOUND));
         };
+    }
+
+    /** The Flow's published runtime contract for a forwarded HTML page: declarations and server limits only.
+     * pageId, schema URL and asset/API bases come from the page URL, never from this document. */
+    private String bootstrap(PublishedFlowAccess.Snapshot snapshot, Route route) {
+        var activePages = snapshot.declarations().pages().stream().filter(page -> !page.disabled())
+            .map(RouteDeclarations.Page::pageId).toList();
+        var activeApis = snapshot.declarations().apis().stream().filter(api -> !api.disabled())
+            .map(RouteDeclarations.Api::apiId).toList();
+        if (activePages.isEmpty()) throw failure(HttpStatus.NOT_FOUND);
+        var bootstrap = new java.util.LinkedHashMap<String, Object>();
+        bootstrap.put("version", 1);
+        bootstrap.put("namespace", route.namespace());
+        bootstrap.put("flowId", route.flowId());
+        bootstrap.put("flowRevision", snapshot.declarations().flowRevision());
+        bootstrap.put("pageIds", activePages);
+        bootstrap.put("apiIds", activeApis);
+        bootstrap.put("limits", Map.of("requestTimeoutMs", 30_000, "pollIntervalMs", 250, "pollTimeoutMs", pollTimeoutMs));
+        try { return mapper.writeValueAsString(bootstrap); }
+        catch (com.fasterxml.jackson.core.JsonProcessingException failure) { throw new IllegalStateException("Runtime contract cannot be serialized", failure); }
     }
 
     private Mono<MutableHttpResponse<?>> notFoundPage(HttpRequest<?> request, Authentication identity,
@@ -318,6 +345,8 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
             String kind = parts[3];
             if (parts.length == 4 && kind.equals("editor") && method == HttpMethod.GET)
                 return Optional.of(new Route(parts[1], parts[2], "editor", "editor", null));
+            if (parts.length == 4 && kind.equals("bootstrap") && method == HttpMethod.GET)
+                return Optional.of(new Route(parts[1], parts[2], "bootstrap", "bootstrap", null));
             if (parts.length >= 5 && kind.equals("editor-assets") && (method == HttpMethod.GET || method == HttpMethod.HEAD)) {
                 String asset = String.join("/", java.util.Arrays.copyOfRange(parts,4,parts.length));
                 if (!asset.matches("[A-Za-z0-9_/-]+(?:[.][A-Za-z0-9_-]+)*") || asset.contains("/.") || asset.contains("//")) return Optional.empty();

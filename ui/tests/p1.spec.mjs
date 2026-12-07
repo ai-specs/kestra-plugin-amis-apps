@@ -1,4 +1,6 @@
 import {test, expect} from '@playwright/test';
+import assert from 'node:assert/strict';
+import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {simpleForm, controlsForm, pageSchema, queryTable} from './p1-schemas.mjs';
 const origin = 'http://127.0.0.1:4178';
@@ -138,3 +140,46 @@ test('P1 TRANSPORT HTTP error is visible without empty success', async ({page}) 
 test('P1 TRANSPORT failed execution is visible', async ({page}) => {
   await setup(page, undefined, {failed: true}); await submit(page); await expect(page.getByRole('alert')).toContainText('Execution failed (FAILED)');
 });
+
+// Production shape of the simplified PageTrigger: the Flow namespace HTML document is forwarded as-is
+// (no embedded bootstrap), so the runtime must derive the Flow contract from the page URL and the
+// relative <meta name="amis-schema"> declaration before it can load anything.
+const forwarded = '/company.p1/p1-async';
+test('P1 TRANSPORT forwarded Flow HTML without embedded bootstrap renders and submits', async ({page}) => {
+  const evidence = {scope: 'test-transport', writes: [], reads: [], errors: [], schema: [], assets: [], order: []}; observations.set(page, evidence);
+  page.on('pageerror', error => evidence.errors.push({source: page.url(), message: error.message}));
+  const document = await readFile(new URL('../../examples/p1/home.html', import.meta.url), 'utf8');
+  assert(!document.includes('amis-bootstrap') && document.includes('__AMIS_CSRF__'));
+  const html = document.replace('__AMIS_CSRF__', 'p1-test-transport-csrf');
+  await page.route('**/*', async route => {
+    const request = route.request(); const url = new URL(request.url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === `${forwarded}/home`) return route.fulfill({contentType: 'text/html', body: html});
+    // The Flow's published runtime contract: declarations and server limits, no addresses.
+    if (url.pathname === `${forwarded}/bootstrap`) {evidence.order.push('bootstrap'); return route.fulfill({json: {version: 1, namespace: 'company.p1', flowId: 'p1-async', flowRevision: 2, pageIds: ['home'], apiIds: ['run'], limits: {requestTimeoutMs: 30000, pollIntervalMs: 250, pollTimeoutMs: 4000}}});}
+    if (url.pathname.startsWith(`${forwarded}/assets/`)) {evidence.assets.push(url.pathname); return route.fulfill({response: await route.fetch({url: origin + url.pathname.slice(forwarded.length)})});}
+    if (url.pathname === `${forwarded}/schemas/p1/home.json`) {
+      evidence.schema.push(url.pathname); evidence.order.push('schema');
+      assert.equal(request.headers()['x-amis-flow-revision'], '2', 'schema request must carry the published revision');
+      const body = JSON.stringify(pageSchema(simpleForm));
+      // The production schema route binds the bytes to the published revision and their digest.
+      return route.fulfill({status: 200, headers: {'content-type': 'application/json', 'X-AMIS-Flow-Revision': '2', 'X-AMIS-Schema-SHA256': createHash('sha256').update(body).digest('hex')}, body});
+    }
+    // Production binds every API response to the published revision and to the declared execution URL.
+    const reply = body => route.fulfill({status: 200, headers: {'content-type': 'application/json', 'X-AMIS-Flow-Revision': '2'}, body: JSON.stringify(body)});
+    if (url.pathname === `${forwarded}/apis/run` && request.method() === 'POST') {evidence.writes.push(request.postDataJSON()); return reply({...ready, executionUrl: `${forwarded}/apis/run/executions/${ready.executionId}`});}
+    return route.continue();
+  });
+  await page.goto(`${forwarded}/home`);
+  await expect(page.locator('input[name="name"]')).toBeVisible();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await submit(page);
+  await expect(page.getByText('Saved: CHANGED', {exact: true})).toBeVisible();
+  assert.deepEqual(evidence.schema, [`${forwarded}/schemas/p1/home.json`]);
+  assert.deepEqual(evidence.order, ['bootstrap', 'schema'], 'the Flow contract must be loaded before the schema');
+  // Hashed chunks vary per build; every asset must still resolve inside this Flow's asset prefix.
+  for (const stable of ['runtime.js', 'runtime.css']) assert.ok(evidence.assets.includes(`${forwarded}/assets/${stable}`), stable);
+  assert.ok(evidence.assets.length >= 2 && evidence.assets.every(path => path.startsWith(`${forwarded}/assets/`)), JSON.stringify(evidence.assets));
+  assert.equal(evidence.writes.length, 1); assert.equal(evidence.writes[0].name, 'CHANGED');
+});
+
