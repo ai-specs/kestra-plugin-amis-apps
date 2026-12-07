@@ -26,7 +26,16 @@ function p16Fixture(){
  evidence.authorizationLayer='plugin-mode-A-session-loss-recovery';evidence.logout={path:'/oidc/logout',loginFormVisible:true};
  evidence.sessionLoss={executionId:execution.id,deniedStatus:401,recoverySubject:evidence.caller};
  attachP16Recovery(evidence);
+ attachP16CancelledPoll(evidence);
  return {plan,evidence};
+}
+function attachP16CancelledPoll(evidence){
+ const api=evidence.flows[0].apis[0],id=api.executionIds[0],path='/company.p2/multi-app/apis/alpha/executions/'+id;
+ const request={requestId:'cancelled-poll',documentId:'d1',revision:String(api.executions[0].flowRevision),frameId:'synthetic-frame',loaderId:'synthetic-loader',method:'GET',path,at:115};
+ api.requests.push(request);
+ const failure={source:'requestfailed',requestId:'cancelled-poll',documentId:'d1',failure:'net::ERR_ABORTED',method:'GET',path,at:125};
+ evidence.diagnostics.errors.push(failure);
+ evidence.diagnosticClassifications=[{error:structuredClone(failure),reason:'exact-P16-user-cancel-original-alpha-poll',requestId:'cancelled-poll',executionId:id,status:'aborted',failure:'net::ERR_ABORTED'}];
 }
 test('synthetic P16 checker accepts fixed slow plan and typed original execution (not production evidence)',()=>{const {plan,evidence}=p16Fixture();assert.equal(plan.apis.alpha.expectedInputs.action,'slow');assert.equal(validateP2ProductionEvidence(p16Id,evidence,plan).executions,1);});
 for(const [name,mutate]of [
@@ -40,8 +49,10 @@ for(const [name,mutate]of [
  ['sibling output',e=>e.flows[0].apis[0].executions[0].selectedOutput.api='beta'],
  ['wrong trigger source',e=>e.flows[0].apis[0].executions[0].trigger.variables.apiId='beta'],
  ['wrong declaration revision',e=>e.flows[0].apis[0].executions[0].trigger.variables.declarationRevision=2],
- ['missing browser result',e=>e.browserResults=[]]
+ ['missing browser result',e=>e.browserResults=[]],
+ ['unclassified cancelled poll',e=>e.diagnosticClassifications=[]]
 ])test('P16 checker rejects '+name,()=>{const {plan,evidence}=p16Fixture();mutate(evidence);assert.throws(()=>validateP2ProductionEvidence(p16Id,evidence,plan));});
+test('P16 accepts the classified user-cancelled original poll without pairing it to a response',()=>{const {plan,evidence}=p16Fixture();const api=evidence.flows[0].apis[0];assert(api.requests.some(r=>r.requestId==='cancelled-poll'));assert(!api.responses.some(r=>r.requestId==='cancelled-poll'));assert.equal(validateP2ProductionEvidence(p16Id,evidence,plan).executions,1);});
 
 function attachP16Recovery(e){
  const id=e.sessionLoss.executionId,base='/company.p2/multi-app/apis/alpha',target=base+'/executions/'+id;

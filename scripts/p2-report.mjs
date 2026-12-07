@@ -46,7 +46,8 @@ export function validateP2ProductionEvidence(caseId,e,plan){
     const response=api.responses.filter(res=>res.requestId===req.requestId&&res.documentId===req.documentId&&res.method==='GET'&&res.path===req.path);assert.equal(response.length,1);assert.equal(response[0].httpStatus,404);
     const windows=e.refusalWindows?.filter(window=>window.refusal.method==='GET'&&window.refusal.path===req.path&&window.refusal.status===404);assert.equal(windows?.length,1,'Attack requires exact refusal window');
    }
-   if(!api.responses.some(res=>res.requestId===req.requestId&&res.documentId===req.documentId)&&e.expectedTransportFailure?.requestId!==req.requestId){assert(e.collectorEvents,'Unpaired request without immutable source');validateP2Abandoned(e,req,e.collectorEvents);}}
+   const classified=(e.diagnosticClassifications||[]).some(proof=>proof.requestId===req.requestId);
+   if(!classified&&!api.responses.some(res=>res.requestId===req.requestId&&res.documentId===req.documentId)&&e.expectedTransportFailure?.requestId!==req.requestId){assert(e.collectorEvents,'Unpaired request without immutable source');validateP2Abandoned(e,req,e.collectorEvents);}}
   const posts=api.requests.filter(r=>r.method==='POST');for(const post of posts)if(post.source!=='browser-cookie-request-client')assert(/^[1-9][0-9]*$/.test(String(post.revision)),'Browser POST revision absent');
   const accepted=api.responses.filter(r=>r.method==='POST'&&[200,202].includes(r.httpStatus));
   const confirmed=accepted.map(r=>r.executionId).filter(Boolean);
