@@ -169,6 +169,7 @@ jobs:
             .integration/host-provenance.json
             ui/reports/
             ui/test-results/
+            ui/test-results-extension/
             ui/test-results-preferences-red/
             ui/test-results-p1/
             ui/test-results-p2/

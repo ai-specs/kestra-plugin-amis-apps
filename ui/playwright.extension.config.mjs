@@ -1,6 +1,7 @@
 import {defineConfig} from '@playwright/test';
 export default defineConfig({
   testDir: './tests',
+  outputDir: 'test-results-extension',
   testMatch: 'extension.spec.mjs',
   fullyParallel: false,
   workers: 1,
