@@ -14,6 +14,7 @@ import org.junit.jupiter.api.Test;
 import java.lang.reflect.Proxy;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -54,6 +55,15 @@ class AmisPageCatalogControllerTest {
     }
 
     @Test
+    void flowWithoutSingleReadPermissionIsOmitted() {
+        var controller = controller(FLOW, false);
+        var response = controller.pages("main", authentication, 1, 25);
+        assertEquals(HttpStatus.OK, response.getStatus());
+        assertEquals(List.of(), ((Map<?, ?>) response.body()).get("items"));
+        assertEquals(1L, ((Map<?, ?>) response.body()).get("total"));
+    }
+
+    @Test
     void rejectsInvalidPagingAndNonMainTenant() {
         var controller = controller(FLOW);
         assertEquals(HttpStatus.BAD_REQUEST, controller.pages("main", authentication, 0, 25).getStatus());
@@ -75,12 +85,26 @@ class AmisPageCatalogControllerTest {
     }
 
     private static AmisPageCatalogController controller(Flow flow) {
+        return controller(flow, true);
+    }
+
+    private static AmisPageCatalogController controller(Flow flow, boolean readable) {
         return new AmisPageCatalogController((FlowRepositoryInterface) Proxy.newProxyInstance(
             AmisPageCatalogControllerTest.class.getClassLoader(), new Class<?>[]{FlowRepositoryInterface.class}, (instance, method, arguments) -> {
-                if (!method.getName().equals("find")) throw new AssertionError("Unexpected repository scan: " + method.getName());
-                assertEquals("main", arguments[1]);
-                assertEquals(PageTrigger.class, arguments[2]);
-                return ArrayListTotal.of((Pageable) arguments[0], List.of(flow));
+                if (method.getName().equals("find")) {
+                    assertEquals("main", arguments[1]);
+                    assertEquals(PageTrigger.class, arguments[2]);
+                    return ArrayListTotal.of((Pageable) arguments[0], List.of(flow));
+                }
+                if (method.getName().equals("findById")) {
+                    assertEquals("main", arguments[0]);
+                    assertEquals(flow.getNamespace(), arguments[1]);
+                    assertEquals(flow.getId(), arguments[2]);
+                    assertEquals(Optional.of(flow.getRevision()), arguments[3]);
+                    assertEquals(false, arguments[4]);
+                    return readable ? Optional.of(flow) : Optional.empty();
+                }
+                throw new AssertionError("Unexpected repository scan: " + method.getName());
             }));
     }
 

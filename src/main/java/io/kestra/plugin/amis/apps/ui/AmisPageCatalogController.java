@@ -23,6 +23,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 @Controller("/api/v1/{tenant}/extensions/amis-apps")
 @Produces(MediaType.APPLICATION_JSON)
@@ -57,8 +58,11 @@ public final class AmisPageCatalogController {
         try {
             var result = flows.find(Pageable.from(page, size), tenant, PageTrigger.class);
             List<Map<String, Object>> items = new ArrayList<>();
-            for (Flow flow : result) {
-                var item = item(flow);
+            for (Flow candidate : result) {
+                var stored = flows.findById(tenant, candidate.getNamespace(), candidate.getId(),
+                    Optional.ofNullable(candidate.getRevision()), false);
+                if (stored.isEmpty()) continue;
+                var item = item(stored.get());
                 if (item != null) items.add(item);
             }
             return HttpResponse.ok(Map.of("items", items, "total", result.getTotal(), "page", page, "size", size))

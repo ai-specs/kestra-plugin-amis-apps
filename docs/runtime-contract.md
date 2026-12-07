@@ -300,8 +300,8 @@ CDP failed 与 Playwright failed 必须在 startedAt 至取消后 DOM 内，均�
 
 已认证用户可通过 `/ui/main/extensions/amis-apps` 打开页面目录。目录只读取 Flow storage，
 按 Flow 展示其全部 `PageTrigger` 页面路径，不展示 API 路径。列表接口为
-`GET /api/v1/{tenant}/extensions/amis-apps/pages`，继续经过宿主认证与 Flow 读取授权；
-停用页面只显示状态，不作为可打开链接。菜单可见性由
+`GET /api/v1/{tenant}/extensions/amis-apps/pages`，继续经过宿主认证，并逐 Flow 复核 READ 权限；
+无权 Flow 不返回页面，停用页面只显示状态，不作为可打开链接。菜单可见性由
 `GET /api/v1/main/extensions/amis-apps/capabilities` 返回 `{allowed:true}` 控制，但菜单可见
 不替代列表接口和目标页面的授权检查。
 
