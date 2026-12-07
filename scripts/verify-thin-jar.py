@@ -14,8 +14,13 @@ INDEX_PREFIX = 'META-INF/micronaut/io.micronaut.core.beans.BeanIntrospectionRefe
 INTROSPECTIONS = {INDEX_PREFIX + 'io.kestra.plugin.amis.apps.$' + name + '$Introspection'
                   for name in ('PageTrigger', 'ApiTrigger')}
 BEAN_PREFIX = 'META-INF/micronaut/io.micronaut.inject.BeanDefinitionReference/'
-BUSINESS_BEANS = {BEAN_PREFIX + 'io.kestra.plugin.amis.apps.runtime.$AmisHttpRouteProvider$Definition'}
+BUSINESS_BEANS = {
+    BEAN_PREFIX + 'io.kestra.plugin.amis.apps.runtime.$AmisHttpRouteProvider$Definition',
+    BEAN_PREFIX + 'io.kestra.plugin.amis.apps.ui.$AmisPageCatalogController$Definition',
+    BEAN_PREFIX + 'io.kestra.plugin.amis.apps.ui.$AmisUiExtensionProvider$Definition',
+}
 RUNTIME_PREFIX = 'META-INF/kestra/amis-apps/runtime/'
+UI_PREFIX = 'ui-extensions/amis-apps/'
 
 
 def verify_runtime(archive, prefix=RUNTIME_PREFIX):
@@ -60,6 +65,30 @@ def verify_runtime(archive, prefix=RUNTIME_PREFIX):
     return runtime_entries
 
 
+def verify_ui(archive, prefix=UI_PREFIX):
+    manifest_path = prefix + 'manifest.json'
+    require(manifest_path in archive.namelist(), 'Missing packaged UI extension manifest')
+    manifest = json.loads(archive.read(manifest_path))
+    require(set(manifest) == {'contractVersion', 'id', 'resourceRoot', 'entry', 'styles', 'files', 'titles', 'capabilityPath'}, 'Invalid UI extension manifest')
+    require(manifest['contractVersion'] == 1 and manifest['id'] == 'amis-apps'
+            and manifest['resourceRoot'] == prefix.rstrip('/') and manifest['entry'] == 'entry.js', 'Invalid UI extension identity')
+    require(isinstance(manifest['files'], dict) and manifest['entry'] in manifest['files'], 'Missing UI extension entry')
+    require(isinstance(manifest['styles'], list) and manifest['styles'], 'Missing UI extension styles')
+    require(all(isinstance(style, str) and style in manifest['files'] for style in manifest['styles']), 'UI extension style not declared')
+    require(isinstance(manifest['titles'], dict) and 'en' in manifest['titles'], 'Missing UI extension English title')
+    require(manifest['capabilityPath'] == '/api/v1/main/extensions/amis-apps/capabilities', 'Unexpected UI extension capability path')
+    entries = {name for name in archive.namelist() if name.startswith(prefix) and not name.endswith('/')}
+    require(entries == {manifest_path} | {prefix + name for name in manifest['files']}, 'Packaged UI extension differs from manifest')
+    for name, descriptor in manifest['files'].items():
+        require(re.fullmatch(r'[A-Za-z0-9_/-]+(?:[.][A-Za-z0-9_-]+)*', name) and not name.startswith('/')
+                and not name.endswith('/') and '//' not in name and '/.' not in name and not name.startswith('.'), 'Unsafe UI extension path')
+        require(isinstance(descriptor, dict) and set(descriptor) == {'sha256', 'mime'}
+                and isinstance(descriptor['sha256'], str) and re.fullmatch(r'[a-f0-9]{64}', descriptor['sha256']), 'Invalid UI extension descriptor')
+        content = archive.read(prefix + name)
+        require(len(content) <= 16 * 1024 * 1024 and hashlib.sha256(content).hexdigest() == descriptor['sha256'], 'UI extension asset hash mismatch')
+    return entries
+
+
 def require(condition, reason):
     if not condition:
         raise ValueError(reason)
@@ -80,8 +109,9 @@ def verify(artifact, host, test_classes, reports):
         require(indices == INTROSPECTIONS | BUSINESS_BEANS, 'Unexpected or missing Micronaut introspection registration')
         runtime_entries = verify_runtime(archive)
         runtime_entries |= verify_runtime(archive, 'META-INF/kestra/amis-apps/editor/')
+        ui_entries = verify_ui(archive)
         resources = {name for name in entries if not name.endswith('/') and not name.endswith('.class')}
-        require(resources == INTROSPECTIONS | BUSINESS_BEANS | runtime_entries | {PLUGIN_SERVICE, 'META-INF/MANIFEST.MF'}, 'Unexpected jar resource')
+        require(resources == INTROSPECTIONS | BUSINESS_BEANS | runtime_entries | ui_entries | {PLUGIN_SERVICE, 'META-INF/MANIFEST.MF'}, 'Unexpected jar resource')
         for index in indices:
             class_entry = index.removeprefix(INDEX_PREFIX).removeprefix(BEAN_PREFIX).replace('.', '/') + '.class'
             require(class_entry in entries, 'Introspection index has no class')
@@ -93,7 +123,7 @@ def verify(artifact, host, test_classes, reports):
     (reports / 'thin-jar-metadata.log').write_text(result.stdout + result.stderr)
     require(result.returncode == 0, 'Invalid introspection metadata or plugin discovery; see thin-jar-metadata.log')
     digest = hashlib.sha256(artifact.read_bytes()).hexdigest()
-    report = f'artifact={artifact.name}\nsha256={digest}\nclasses=amis-package-only\npluginProviders=2\nintrospections=2\nbusinessBeans=1\nruntimeResources={len(runtime_entries)}\n'
+    report = f'artifact={artifact.name}\nsha256={digest}\nclasses=amis-package-only\npluginProviders=2\nintrospections=2\nbusinessBeans=3\nruntimeResources={len(runtime_entries)}\nuiResources={len(ui_entries)}\n'
     (reports / 'thin-jar.txt').write_text(report)
     print(report)
 

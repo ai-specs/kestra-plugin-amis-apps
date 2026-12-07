@@ -3,6 +3,7 @@
 /.gradle/
 /build/
 /ui/node_modules/
+/ui/dist-extension/
 /editor/node_modules/
 /editor/dist/
 /editor/test-results/

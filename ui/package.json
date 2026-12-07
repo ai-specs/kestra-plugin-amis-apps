@@ -12,25 +12,33 @@
     "test:preferences:red": "playwright test --config playwright.preferences.config.mjs",
     "preview": "vite preview --host 127.0.0.1 --port 4177",
     "test:p1": "playwright test --config playwright.p1.config.mjs",
-    "test:p2": "playwright test --config playwright.p2.config.mjs"
+    "test:p2": "playwright test --config playwright.p2.config.mjs",
+    "build:extension": "npm run prepare:sdk && vite build --config vite.extension.config.mjs && node scripts/extension-manifest.mjs",
+    "test:extension": "node --test tests/extension*.test.mjs",
+    "test:extension:browser": "playwright test --config playwright.extension.config.mjs"
   },
   "dependencies": {
+    "@kestra-io/design-system": "0.5.0",
     "amis": "6.13.0",
     "amis-core": "6.13.0",
     "amis-formula": "6.13.0",
     "amis-ui": "6.13.0",
     "echarts": "5.5.1",
+    "element-plus": "2.14.7",
     "office-viewer": "0.3.17",
     "react": "16.14.0",
     "react-cropper": "2.1.8",
     "react-dom": "16.14.0",
-    "react-is": "16.13.1"
+    "react-is": "16.13.1",
+    "vue": "3.5.39"
   },
   "overrides": {
     "react-cropper": "2.1.8"
   },
   "devDependencies": {
     "@playwright/test": "1.65.1",
+    "@vitejs/plugin-vue": "6.0.7",
+    "postcss": "8.5.34",
     "vite": "8.3.8",
     "yaml": "2.8.2"
   }

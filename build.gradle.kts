@@ -69,6 +69,20 @@ val testRuntime = tasks.register<Exec>("testRuntime") {
     workingDir("ui")
     commandLine("npm", "test")
 }
+val buildExtensionUi = tasks.register<Exec>("buildExtensionUi") {
+    dependsOn(installRuntimeDependencies, verifyHost)
+    workingDir("ui")
+    commandLine("npm", "run", "build:extension")
+    inputs.dir("ui/src/extension")
+    inputs.files("ui/vite.extension.config.mjs", "ui/scripts/extension-manifest.mjs", "ui/package.json", "ui/package-lock.json",
+        "ui/.host-sdk/contract.json", ".integration/host-webserver.jar")
+    outputs.dir("ui/dist-extension")
+}
+val testExtensionUi = tasks.register<Exec>("testExtensionUi") {
+    dependsOn(installRuntimeDependencies)
+    workingDir("ui")
+    commandLine("npm", "run", "test:extension")
+}
 val installEditorDependencies = tasks.register<Exec>("installEditorDependencies") {
     workingDir("editor")
     commandLine("npm", "ci", "--include=dev", "--ignore-scripts")
@@ -90,9 +104,10 @@ val verifyRuntimeTranslations = tasks.register<Exec>("verifyRuntimeTranslations"
     commandLine("npm", "run", "test:translations")
 }
 tasks.jar {
-    dependsOn(buildRuntime, buildEditor)
+    dependsOn(buildRuntime, buildEditor, buildExtensionUi)
     from("ui/dist") { into("META-INF/kestra/amis-apps/runtime") }
     from("editor/dist") { into("META-INF/kestra/amis-apps/editor") }
+    from("ui/dist-extension") { into("ui-extensions/amis-apps") }
     isPreserveFileTimestamps = false
     isReproducibleFileOrder = true
 }
@@ -105,7 +120,7 @@ val verifyThinJar = tasks.register<Exec>("verifyThinJar") {
         sourceSets.test.get().output.classesDirs.asPath,
         layout.buildDirectory.dir("reports").get().asFile.absolutePath)
 }
-tasks.check { dependsOn(verifyThinJar, testRuntime, verifyRuntimeTranslations) }
+tasks.check { dependsOn(verifyThinJar, testRuntime, testExtensionUi, verifyRuntimeTranslations) }
 
 val compileP3Policy = tasks.register<JavaCompile>("compileP3Policy") {
     dependsOn(verifyHost)

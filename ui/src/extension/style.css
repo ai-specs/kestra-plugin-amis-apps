@@ -1,0 +1,154 @@
+.amis-apps-extension {
+  color: var(--kel-text-color-primary);
+  font-family: var(--ks-font-family-sans, inherit);
+  min-height: 100%;
+}
+.amis-apps-page {
+  box-sizing: border-box;
+  padding: 1.5rem;
+  width: 100%;
+  min-height: 100%;
+}
+.amis-apps-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 1rem;
+}
+.amis-apps-header h1 {
+  margin: 0;
+  font-size: 1.25rem;
+  line-height: 1.4;
+}
+.amis-apps-header p {
+  margin: .25rem 0 0;
+  color: var(--kel-text-color-secondary);
+  font-size: .875rem;
+}
+.amis-apps-actions {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+}
+.amis-apps-actions .kel-button,
+.amis-apps-error .kel-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2rem;
+  padding: .3rem .75rem;
+  border: 1px solid var(--ks-border-strong);
+  border-radius: var(--ks-radius-sm);
+  background: var(--ks-bg-overlay);
+  color: var(--ks-text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+.amis-apps-actions .kel-button:hover,
+.amis-apps-error .kel-button:hover {
+  background: var(--ks-bg-hover);
+}
+.amis-apps-actions .kel-button:disabled {
+  color: var(--ks-text-dim);
+  cursor: not-allowed;
+}
+.amis-apps-search {
+  width: min(20rem, 45vw);
+}
+.amis-apps-table {
+  margin-top: .5rem;
+}
+.amis-page-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .375rem;
+}
+.amis-page-link,
+.amis-page-disabled {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .25rem;
+  border: 1px solid var(--kel-border-color);
+  border-radius: var(--kel-border-radius-base);
+  padding: .2rem .5rem;
+  font-size: var(--kel-font-size-small);
+  line-height: 1.4;
+}
+.amis-page-link {
+  color: var(--kel-color-primary);
+  text-decoration: none;
+}
+.amis-page-id {
+  font-weight: 600;
+}
+.amis-page-url {
+  flex-basis: 100%;
+  color: var(--kel-text-color-secondary);
+  font-size: var(--kel-font-size-extra-small);
+  overflow-wrap: anywhere;
+}
+.amis-page-link:hover {
+  background: var(--kel-fill-color-light);
+}
+.amis-page-link:focus-visible,
+.amis-apps-actions .kel-button:focus-visible,
+.amis-apps-error .kel-button:focus-visible {
+  outline: 2px solid var(--kel-color-primary);
+  outline-offset: 2px;
+}
+.amis-page-disabled {
+  color: var(--kel-text-color-secondary);
+  background: var(--kel-fill-color-light);
+}
+.amis-status {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: .1rem .5rem;
+  font-size: var(--kel-font-size-small);
+  background: var(--kel-fill-color-light);
+  color: var(--kel-text-color-regular);
+}
+.amis-status[data-status="Active"],
+.amis-status[data-status="可用"] {
+  color: var(--kel-color-success);
+  background: var(--kel-color-success-light-9);
+}
+.amis-status[data-status="Partially disabled"],
+.amis-status[data-status="部分停用"] {
+  color: var(--kel-color-warning);
+  background: var(--kel-color-warning-light-9);
+}
+.amis-status[data-status="Disabled"],
+.amis-status[data-status="已停用"] {
+  color: var(--kel-text-color-secondary);
+}
+.amis-apps-error {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  color: var(--kel-color-danger);
+  margin: 0 0 .75rem;
+}
+.amis-apps-pagination {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: .75rem;
+}
+@media (max-width: 720px) {
+  .amis-apps-page {
+    padding: .75rem;
+  }
+  .amis-apps-header {
+    flex-direction: column;
+  }
+  .amis-apps-actions {
+    width: 100%;
+  }
+  .amis-apps-search {
+    width: 100%;
+    flex: 1 1 auto;
+  }
+}

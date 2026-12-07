@@ -126,8 +126,11 @@ def stage(destination):
     assert len(artifacts) == 1, 'Exactly one tested thin jar required'
     summary = json.loads((ROOT / 'ui/reports/summary.json').read_text())
     assert summary['acceptancePassed'] and not summary['failures'], 'Complete independent UI gate required'
-    for name in ['unit.xml', 'inputs.json', 'translations.json', 'chromium.json', 'preferences-red.json']:
+    for name in ['unit.xml', 'inputs.json', 'translations.json', 'chromium.json', 'extension-chromium.json', 'preferences-red.json']:
         assert (ROOT / 'ui/reports' / name).is_file(), 'Missing independent UI evidence: ' + name
+    extension_browser = json.loads((ROOT / 'ui/reports/extension-chromium.json').read_text())
+    assert extension_browser['stats']['expected'] == 1 and extension_browser['stats']['unexpected'] == 0 \
+        and extension_browser['stats']['skipped'] == 0 and extension_browser['stats']['flaky'] == 0, 'AMIS extension browser gate required'
     jar_hash = sha256(artifacts[0])
     p1_reports = {kind: verify_p1(kind, commit, jar_hash) for kind in ['transport', 'production']}
     assert p1_reports['transport']['sourceSha256'] == p1_reports['production']['sourceSha256'], 'P1 report sources differ'

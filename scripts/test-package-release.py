@@ -115,6 +115,7 @@ class ReleasePackagingTest(unittest.TestCase):
         (self.root / 'ui/reports/summary.json').write_text(json.dumps({'acceptancePassed': True, 'failures': []}))
         for name in ['unit.xml', 'inputs.json', 'translations.json', 'chromium.json', 'preferences-red.json']:
             (self.root / 'ui/reports' / name).write_text('isolated packaging test evidence\n')
+        (self.root / 'ui/reports/extension-chromium.json').write_text(json.dumps({'stats': {'expected': 1, 'unexpected': 0, 'skipped': 0, 'flaky': 0}}))
         (self.root / '.integration/host-provenance.json').write_text(json.dumps({'image': 'formal-test-input', 'sha256': 'b' * 64}))
 
         for kind in ['transport', 'production']:

@@ -15,7 +15,7 @@ if (hash !== provenance.sha256 || !/@sha256:[a-f0-9]{64}$/.test(image) || proven
 }
 await mkdir(new URL('.host-sdk/', root), {recursive: true});
 const files = {};
-for (const name of ['contract.json', 'locales.mjs', 'README.md', 'check-translations.mjs']) {
+for (const name of ['contract.json', 'locales.mjs', 'README.md', 'check-translations.mjs', 'shadow-styles.mjs']) {
   const bytes = execFileSync('unzip', ['-p', jar.pathname, `META-INF/kestra/ui-sdk/v1/${name}`]);
   await writeFile(new URL(`.host-sdk/${name}`, root), bytes);
   files[name] = createHash('sha256').update(bytes).digest('hex');

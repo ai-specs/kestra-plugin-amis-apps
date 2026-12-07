@@ -61,6 +61,7 @@ jobs:
         working-directory: ui
         run: |
           npm run test:chromium
+          npm run test:extension:browser
           npm run test:preferences:red
           node scripts/check-report.mjs
       - name: Run the additional P1 real controls matrix

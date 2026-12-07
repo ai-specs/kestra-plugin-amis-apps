@@ -93,6 +93,17 @@ POST /{namespace}/{flowId}/apis/{apiId}
 http://127.0.0.1:8080/company.p1/p1-async/apis/run
 ```
 
+### 页面目录
+
+上游扩展菜单中的 **AMIS Apps** 打开：
+
+```text
+/ui/main/extensions/amis-apps
+```
+
+目录按 Flow 列出该 Flow 通过 `PageTrigger` 声明的全部页面 URL，不包含 API URL。
+点击页面项在新标签页打开；已停用的页面保留在列表中并标记为不可用。
+
 ### 编辑器
 
 ```text

@@ -296,6 +296,15 @@ CDP failed 与 Playwright failed 必须在 startedAt 至取消后 DOM 内，均�
 分类精确绑定 request/document/frame/loader、方法、规范 URL 和原 execution ID；退出后401，重新登录仅 GET 原 ID 并核对真实恢复结果，不重放 POST。
 历史报告继续使用旧严格规则；新增字段部分缺失不得补造，不扩大历史接受范围或整体忽略浏览器错误。
 
+## 页面目录契约
+
+已认证用户可通过 `/ui/main/extensions/amis-apps` 打开页面目录。目录只读取 Flow storage，
+按 Flow 展示其全部 `PageTrigger` 页面路径，不展示 API 路径。列表接口为
+`GET /api/v1/{tenant}/extensions/amis-apps/pages`，继续经过宿主认证与 Flow 读取授权；
+停用页面只显示状态，不作为可打开链接。菜单可见性由
+`GET /api/v1/main/extensions/amis-apps/capabilities` 返回 `{allowed:true}` 控制，但菜单可见
+不替代列表接口和目标页面的授权检查。
+
 ## P3 编辑器契约
 
 P3 使用独立编辑器文档与独立前端构建，运行页面不得装载 editor 依赖。

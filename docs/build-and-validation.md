@@ -85,6 +85,8 @@ python3 scripts/test-build-gates.py
 
 独立 CI 为 `.github/workflows/foundation.yml`，与本地执行相同的 `prepare-host.sh`、
 `gradle.sh clean check`、启动器回归和负向构建门。随后再次核对恢复后的输入与 jar。
+`check` 还运行扩展页面单元测试和 Playwright 扩展页面测试；扩展页面测试使用构建后的
+`ui/dist-extension` 真实 ESM，在隔离文档中验证列表、搜索、停用状态、中文切换和新标签页链接。
 CI 不 checkout 相邻仓、不编译宿主。P0 模型门不运行服务；新增 P1 生产执行门单独创建一个 PostgreSQL 和一个正式宿主容器，结束清理本次资源。
 报告上传显式包含隐藏目录，失败时也保留已执行的报告；正式接收仍需实际下载 artifact，
 核对提交、测试零失败/跳过、镜像 digest 与 jar hash，不能仅看上传步骤成功。
@@ -96,8 +98,10 @@ CI 不 checkout 相邻仓、不编译宿主。P0 模型门不运行服务；新�
 并检查模型和 introspection 的实际类来源为被测 jar。
 
 薄 jar 门只接受本插件包内 class、精确两项 Plugin 服务声明、两项实际生成的合法
-BeanIntrospectionReference 索引及对应 class；业务运行时仅允许 `AmisHttpRouteProvider` 的一项精确 BeanDefinitionReference；禁止
-其他业务 bean、其他服务登记、宿主/第三方 class 和嵌套 jar。门内用独立 JVM 实际装载 introspection，
+BeanIntrospectionReference 索引及对应 class；业务运行时允许 `AmisHttpRouteProvider`、
+`AmisPageCatalogController` 和 `AmisUiExtensionProvider` 三项精确 BeanDefinitionReference；禁止其他业务
+bean、其他服务登记、宿主/第三方 class 和嵌套 jar。UI 扩展资源必须与 `ui-extensions/amis-apps/manifest.json`
+声明的文件、SHA-256 和 MIME 完全一致。门内用独立 JVM 实际装载 introspection，
 不能以文件名存在冒充合法元数据。Jackson、宿主和处理器依赖都不打入插件 jar。
 负向门保留原有四项，并增加错误服务、额外资源、缺服务、额外 provider、缺 introspection 和损坏 introspection 检查。
 
