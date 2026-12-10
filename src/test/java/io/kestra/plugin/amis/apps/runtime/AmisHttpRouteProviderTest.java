@@ -350,6 +350,43 @@ class AmisHttpRouteProviderTest {
     }
 
     @Test
+    void syncResultWaitIsReducedByRequestTimeAndCannotExceedEitherBudget() {
+        var declared = java.time.Duration.ofSeconds(30);
+        assertEquals(declared, AmisHttpRouteProvider.resultWait(declared, 0, 0));
+        assertEquals(java.time.Duration.ofSeconds(5), AmisHttpRouteProvider.resultWait(declared, 30_000, 24_000_000_000L));
+        assertEquals(java.time.Duration.ZERO, AmisHttpRouteProvider.resultWait(declared, 30_000, 29_000_000_000L));
+        assertEquals(java.time.Duration.ofSeconds(2), AmisHttpRouteProvider.resultWait(java.time.Duration.ofSeconds(2), 30_000, 0));
+    }
+
+    @Test
+    void syncBudgetReturnsAcknowledgedExecutionWithoutStartingResultWait() {
+        PublishedFlowAccess access = mock(PublishedFlowAccess.class);
+        PublishedFlowAccess.Snapshot snapshot = snapshot(flow(true, false));
+        when(access.lookupAfterEntry(anyString(), anyString())).thenReturn(snapshot);
+        when(access.withFlowExecutionPermission(any(), eq(snapshot), any())).thenAnswer(call -> invokeSupplier(call.getArgument(2)));
+        PublishedFlowInvocation invocation = mock(PublishedFlowInvocation.class);
+        Execution execution = Execution.newExecution(snapshot.flow(), List.of());
+        RouteDeclarations.Api declaration = snapshot.declarations().apis().getFirst();
+        when(invocation.submit(any(), eq(snapshot), eq("greet"), anyMap())).thenReturn(Mono.just(new PublishedFlowInvocation.Submitted(execution, declaration)));
+        when(invocation.finishRequest()).thenReturn(Mono.empty());
+        PublishedExecutionResults results = mock(PublishedExecutionResults.class);
+        ApiResponseEnvelope pending = ApiResponseEnvelope.pending(snapshot.declarations(), "greet", execution.getId(),
+            new ApiResponseEnvelope.Binding("company.demo", "greeting-app", "greet", execution.getId(), declaration.resultOutput()),
+            "RUNNING");
+        when(results.read(any(), eq(snapshot), eq("greet"), eq(execution.getId()))).thenReturn(Mono.just(pending));
+        AmisHttpRouteProvider provider = new AmisHttpRouteProvider(access, invocation, results, mock(SchemaResolver.class),
+            mock(RuntimeAssets.class), mock(PageDocument.class), 1);
+        HttpRequest<byte[]> request = authenticated(HttpRequest.POST("/company.demo/greeting-app/apis/greet", "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8))
+            .contentType(MediaType.APPLICATION_JSON_TYPE).header("X-AMIS-Response-Budget-Ms", "1000"));
+        MutableHttpResponse<?> response = Mono.from(provider.handle(request, provider.match(HttpMethod.POST,
+            request.getUri().getRawPath()).orElseThrow())).block();
+        assertEquals(HttpStatus.ACCEPTED, response.getStatus());
+        assertEquals(execution.getId(), ((ApiResponseEnvelope) response.body()).executionId());
+        verifyNoInteractions(results);
+        verify(invocation, times(1)).submit(any(), eq(snapshot), eq("greet"), anyMap());
+    }
+
+    @Test
     void syncEmptyResultsAreServiceUnavailableRatherThanAnEmptyResponse() {
         PublishedFlowAccess access = mock(PublishedFlowAccess.class);
         PublishedFlowAccess.Snapshot snapshot = snapshot(flow(true, false));

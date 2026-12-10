@@ -44,6 +44,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
 import org.reactivestreams.Publisher;
 import reactor.core.publisher.Mono;
 import reactor.core.scheduler.Schedulers;
@@ -66,6 +67,9 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
     private final AsyncSubmissionRate asyncSubmissions;
     private final Duration bodyReadTimeout;
     private final long pollTimeoutMs;
+    private static final String RESPONSE_BUDGET_HEADER = "X-AMIS-Response-Budget-Ms";
+    private static final int REQUEST_TIMEOUT_MS = 30_000;
+    private static final int RESPONSE_RESERVE_MS = 1_000;
 
     @Inject
     public AmisHttpRouteProvider(FlowRepositoryInterface flows, FlowMetaStoreInterface metadata, TenantService tenants,
@@ -193,6 +197,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
 
     @Override public Publisher<MutableHttpResponse<?>> handle(HttpRequest<?> request, Target target) {
         return Mono.<MutableHttpResponse<?>>defer(() -> {
+            long requestStarted = System.nanoTime();
             Route route = route(request.getMethod(), request.getUri().getRawPath())
                 .orElseThrow(() -> failure(HttpStatus.NOT_FOUND));
             if (!route.namespace().equals(target.namespace()) || target.documentReturn() != document(route)) {
@@ -209,7 +214,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
                     return access.withFlowExecutionPermission(identity, snapshot,
                     () -> {
                         requireExpectedRevision(request, snapshot);
-                        return dispatch(request, identity, route, snapshot)
+                        return dispatch(request, identity, route, snapshot, requestStarted)
                             .map(response -> response.header("X-AMIS-Flow-Revision", snapshot.declarations().flowRevision().toString()));
                     });
                 })));
@@ -223,7 +228,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
     }
 
     private Mono<MutableHttpResponse<?>> dispatch(HttpRequest<?> request, Authentication identity, Route route,
-                                                 PublishedFlowAccess.Snapshot snapshot) {
+                                                 PublishedFlowAccess.Snapshot snapshot, long requestStarted) {
         return switch (route.kind()) {
             case "page" -> {
                 var selected = snapshot.declarations().page(route.namespace(), route.flowId(), route.item());
@@ -255,7 +260,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
                 yield Mono.just(response.contentType(asset.contentType()).contentLength(payload.length));
             }
             case "poll" -> results.read(identity, snapshot, route.item(), route.executionId()).map(this::envelope);
-            case "apis" -> submit(request, identity, snapshot, route.item());
+            case "apis" -> submit(request, identity, snapshot, route.item(), requestStarted);
             default -> Mono.error(failure(HttpStatus.NOT_FOUND));
         };
     }
@@ -275,7 +280,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         bootstrap.put("flowRevision", snapshot.declarations().flowRevision());
         bootstrap.put("pageIds", activePages);
         bootstrap.put("apiIds", activeApis);
-        bootstrap.put("limits", Map.of("requestTimeoutMs", 30_000, "pollIntervalMs", 250, "pollTimeoutMs", pollTimeoutMs));
+        bootstrap.put("limits", Map.of("requestTimeoutMs", REQUEST_TIMEOUT_MS, "pollIntervalMs", 250, "pollTimeoutMs", pollTimeoutMs));
         try { return mapper.writeValueAsString(bootstrap); }
         catch (com.fasterxml.jackson.core.JsonProcessingException failure) { throw new IllegalStateException("Runtime contract cannot be serialized", failure); }
     }
@@ -300,21 +305,37 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         if (expected != snapshot.declarations().flowRevision()) throw new RevisionConflictException();
     }
 
+    private static int responseBudget(HttpRequest<?> request) {
+        var values = request.getHeaders().getAll(RESPONSE_BUDGET_HEADER);
+        if (values.isEmpty()) return 0; // Legacy callers retain the declared SYNC wait.
+        if (values.size() != 1 || !values.getFirst().matches("[1-9][0-9]{0,4}")) throw failure(HttpStatus.BAD_REQUEST);
+        int budget = Integer.parseInt(values.getFirst());
+        if (budget > REQUEST_TIMEOUT_MS) throw failure(HttpStatus.BAD_REQUEST);
+        return budget;
+    }
+
+    static Duration resultWait(Duration declared, int budgetMs, long elapsedNanos) {
+        if (budgetMs == 0) return declared;
+        long remaining = TimeUnit.MILLISECONDS.toNanos(budgetMs - RESPONSE_RESERVE_MS) - elapsedNanos;
+        return Duration.ofNanos(Math.max(0, Math.min(remaining, declared.toNanos())));
+    }
+
     private Mono<MutableHttpResponse<?>> submit(HttpRequest<?> request, Authentication identity,
-        PublishedFlowAccess.Snapshot snapshot, String apiId) {
+        PublishedFlowAccess.Snapshot snapshot, String apiId, long requestStarted) {
         var selected = snapshot.declarations().api(snapshot.declarations().namespace(), snapshot.declarations().flowId(), apiId);
         if (selected.status() != RouteDeclarations.Status.ACTIVE) return Mono.error(failure(HttpStatus.NOT_FOUND));
         boolean synchronous = selected.declaration().configuration().mode() == ApiConfiguration.Mode.SYNC;
+        int budgetMs = synchronous ? responseBudget(request) : 0;
         // ASYNC submissions are counted per account and refused before the body is read. SYNC is bounded by its own
         // concurrency; that capacity is taken after the body has arrived and right before the execution is created,
         // so a slow upload never holds it and a refused request creates no execution.
         if (!synchronous && !asyncSubmissions.tryAcquire(identity.getName())) return Mono.error(failure(HttpStatus.TOO_MANY_REQUESTS));
         return readInputs(request).flatMap(body -> Mono.defer(() -> {
-            if (!synchronous) return invoke(identity, snapshot, apiId, body, false);
+            if (!synchronous) return invoke(identity, snapshot, apiId, body, false, requestStarted, 0);
             // The submission is assembled only after the capacity is taken, so a refused request never reaches it.
             if (!syncCapacity.tryAcquire()) return Mono.<MutableHttpResponse<?>>error(failure(HttpStatus.TOO_MANY_REQUESTS));
             try {
-                return invoke(identity, snapshot, apiId, body, true).doFinally(ignored -> syncCapacity.release());
+                return invoke(identity, snapshot, apiId, body, true, requestStarted, budgetMs).doFinally(ignored -> syncCapacity.release());
             } catch (RuntimeException | Error failure) {
                 syncCapacity.release();
                 throw failure;
@@ -325,7 +346,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
     /** One submission: creates the execution and answers at once, or, for SYNC, holds the request open for the result
      * within the declared timeout. */
     private Mono<MutableHttpResponse<?>> invoke(Authentication identity, PublishedFlowAccess.Snapshot snapshot, String apiId,
-                                                Map<String, Object> body, boolean synchronous) {
+                                                Map<String, Object> body, boolean synchronous, long requestStarted, int budgetMs) {
         var selected = snapshot.declarations().api(snapshot.declarations().namespace(), snapshot.declarations().flowId(), apiId);
         return invocation.submit(identity, snapshot, apiId, body)
             .flatMap(submitted -> invocation.finishRequest().then(Mono.defer(() -> {
@@ -333,12 +354,14 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
                     new ApiResponseEnvelope.Binding(snapshot.declarations().namespace(), snapshot.declarations().flowId(), apiId,
                         submitted.execution().getId(), submitted.declaration().resultOutput()), submitted.execution().getState().getCurrent().name());
                 if (!synchronous) return Mono.just(envelope(pending));
+                Duration wait = resultWait(selected.declaration().configuration().syncTimeout(), budgetMs, System.nanoTime() - requestStarted);
+                if (wait.isZero()) return Mono.just(envelope(pending));
                 return Mono.defer(() -> results.read(identity, snapshot, apiId, submitted.execution().getId()))
                     .switchIfEmpty(Mono.error(failure(HttpStatus.SERVICE_UNAVAILABLE)))
                     .expand(result -> result.resultReady() ? Mono.empty()
                         : Mono.delay(Duration.ofMillis(100)).flatMap(ignored -> results.read(identity, snapshot, apiId, submitted.execution().getId())))
                     .filter(ApiResponseEnvelope::resultReady).next()
-                    .timeout(selected.declaration().configuration().syncTimeout(), Mono.just(pending))
+                    .timeout(wait, Mono.just(pending))
                     .map(this::envelope);
             })));
     }

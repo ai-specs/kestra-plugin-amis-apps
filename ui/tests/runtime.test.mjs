@@ -90,6 +90,8 @@ test('poll uses initial URL and sends exact JSON with CSRF', async context => {
   assert.deepEqual((await result).data, ready);
   assert.deepEqual(budgets, [config.limits.pollTimeoutMs, config.limits.requestTimeoutMs, config.limits.requestTimeoutMs]);
   assert.equal(calls.length, 2); assert.equal(calls[0].body, '{"name":"hello"}'); assert.equal(calls[0].headers['X-CSRF-TOKEN'], 'test-csrf');
+  assert.equal(calls[0].headers['X-AMIS-Response-Budget-Ms'], '50');
+  assert.equal(calls[1].headers, undefined);
   assert.equal(calls[1].url, `${origin}${pending.executionUrl}`); assert.equal(calls[1].method, 'GET'); assert.equal(calls[0].redirect, 'error');
 });
 for (const status of [401, 403, 404, 409, 413, 429, 503]) {

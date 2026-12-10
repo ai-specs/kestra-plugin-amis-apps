@@ -165,7 +165,7 @@ export function createTransport(config, {origin, csrf, signal, fetchImpl = fetch
         if (!resumeExecution && !object(data)) throw new Error('API body must be a JSON object');
         onState('waiting');
         const recoveryUrl = resumeExecution && validateExecutionUrl(resumeExecution.executionUrl, url, resumeExecution.executionId, origin);
-        let result = recoveryUrl ? await request(recoveryUrl, {method: 'GET'}, combined) : await request(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf, ...(config.flowRevision ? {'X-AMIS-Flow-Revision': String(config.flowRevision)} : {})}, body: JSON.stringify(data)}, combined);
+        let result = recoveryUrl ? await request(recoveryUrl, {method: 'GET'}, combined) : await request(url, {method: 'POST', headers: {'Content-Type': 'application/json', 'X-CSRF-TOKEN': csrf, 'X-AMIS-Response-Budget-Ms': String(Math.min(config.limits.requestTimeoutMs, config.limits.pollTimeoutMs)), ...(config.flowRevision ? {'X-AMIS-Flow-Revision': String(config.flowRevision)} : {})}, body: JSON.stringify(data)}, combined);
         const first = result.body;
         validateExecutionResponse(first, result.response.status);
         if (config.flowRevision) validateExecutionUrl(first.executionUrl, url, first.executionId, origin);
