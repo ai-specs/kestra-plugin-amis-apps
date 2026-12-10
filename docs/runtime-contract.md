@@ -36,9 +36,10 @@ P0–P3 是能力演进阶段；P4 是部署仓的生产组合与发布硬化门
 HTML 文档以外的 API/schema/资产不得因为 `Accept: text/html` 成为登录书签。
 
 页面 HTML 由 `PageTrigger.html` 指向的命名空间文件提供。插件在入口能力门和具体 Flow
-执行门通过后读取该文件，并以 `text/html; charset=utf-8` 原样返回；不渲染客户端模板，
-不向 HTML 注入 bootstrap 节点。HTML 中的 `__AMIS_CSRF__` 占位符替换为当前 CSRF token，并设置
-`Cache-Control: no-store`、`X-Content-Type-Options: nosniff` 和与运行时相同的 CSP。
+执行门通过后读取该文件，并以 `text/html; charset=utf-8` 转发；不渲染客户端模板，
+不向 HTML 注入 bootstrap 节点。插件只改写两处：`__AMIS_CSRF__` 占位符替换为当前 CSRF token，
+规范运行时脚本元素得到本次响应的 nonce（见下文“转发页面策略”）。响应设置
+`Cache-Control: no-store`、`X-Content-Type-Options: nosniff` 和转发页面策略。
 HTML 应使用同源 `./assets/runtime.js`、`./assets/runtime.css` 加载 AMIS 运行时，并通过
 `<meta name="amis-schema">` 指向同命名空间的独立 JSON schema。schema 由
 `/{namespace}/{flowId}/schemas/{path}` 提供；编辑器按约定编辑 HTML 同名的 `.json`
@@ -56,6 +57,28 @@ sibling schema。页面未登录时由宿主重定向到登录 URL 并携带原�
 该路由与页面经过相同的认证、入口能力门和具体 Flow 执行门，并受 `X-AMIS-Flow-Revision`
 版本比较约束；没有启用页面的 Flow 返回 404。
 
+### 转发页面策略
+
+页面文档由命名空间作者编写，与宿主同源，不能使用独立源或独立子域。因此浏览器只执行固定的
+运行时脚本，不执行作者文档中的其他脚本。
+
+- 每个页面响应生成一个随机 nonce（一次性随机值）。插件只把它加到规范的运行时脚本元素上：
+  空的 `<script type="module" src="./assets/runtime.js"></script>`，属性只有 `type` 和 `src`，
+  可以另有 `async`、`defer`。文档没有这个元素时原样返回。
+- `script-src 'nonce-…' 'strict-dynamic'`：带 nonce 的脚本及其装载的脚本（动态分块、Worker）
+  可以执行。其余脚本由浏览器拦截，包括同源 URL 的脚本、内联脚本、事件处理器和 `javascript:`
+  链接。策略不按来源信任脚本，因此同源文件接口返回的内容不能作为脚本执行。
+- `base-uri 'none'` 和 `form-action 'none'`：页面不得依赖 `<base>`，不得用原生 `<form>` 提交；
+  数据提交使用 AMIS API。`connect-src 'self'`、`worker-src 'self'`、`object-src 'none'`、
+  `frame-ancestors 'self'` 与之前一致。
+- 404 页面使用同一策略。
+- 部署可以另外配置宿主的 `kestra.webserver.security-headers.content-security-policy`。宿主策略与
+  插件策略按交集生效，宿主策略不得拒绝带 nonce 的同源脚本。
+- 策略文本和规范元素由 `contracts/forwarded-page-policy.json` 固定。`HtmlDocumentTest` 核对 Java
+  实现与该文件一致；P1 transport 的转发页面测试用同一文本下发响应头，并验证同源 URL 脚本被拦截。
+- 限制：策略控制脚本的执行，不控制页面外观，也不限制 AMIS schema 的表达式能力。页面的 HTML、
+  样式和 schema 仍由作者决定。
+
 页面 schema 可以使用 `post:greet` 这类裸 API ID；fetcher 按当前 bootstrap.apiBase
 解析后再核对同 Flow 边界，便于复用父级 schema。该便利规则不允许 `../`、原生管理
 API 或跨源地址。Flow ID 与 page/API ID 分别遵守各自已声明的标识规则。
@@ -64,6 +87,8 @@ API 或跨源地址。Flow ID 与 page/API ID 分别遵守各自已声明的标�
 CREATE、实际输入/检查的完整依赖计划；需要结果时另检查 EXECUTION READ 与
 ACCESS_OUTPUTS。轮询每次重新通过入口和具体 Flow 门，先检查结果读取权限，再查询
 execution，并核对 namespace、Flow、API 和执行来源。不得直接调用宿主 Controller。
+同一请求经过的每个授权门使用同一个授权主体（账号及其角色），由 `RequestPrincipals` 统一构造；
+编辑器的管理授权也使用这个主体。
 
 请求体若使用保留的路由绑定字段 `apiId` 与实际路径冲突，拒绝请求；如 Flow 声明同名
 输入，其值由服务端匹配结果提供。可信 execution trigger 元数据也记录实际 apiId 与
@@ -94,11 +119,22 @@ API 数据使用 AMIS 信封：`status`（0 成功，非零失败）、`msg`、�
 - 轮询有间隔、总等待上限、单请求上限和 AbortSignal；卸载取消等待和事件监听。
 
 401、403、404、409、413、429、503 等 HTTP 失败必须明确显示，不转换为空成功。
+ASYNC 提交按账号计数，每个账号每分钟最多 `kestra.amis-apps.max-async-submissions-per-minute`
+次（默认 300，可配置 1 至 10000），由每个插件实例分别计数。超出上限返回 429，拒绝发生在读取
+请求体之前，不创建 execution。SYNC 提交只受并发许可约束：许可在请求体读取完成之后、创建 execution
+之前获取，慢速上传不占用许可，被拒绝的请求不创建 execution。
 请求体读取有独立的 `kestra.amis-apps.request-body-timeout`，默认 `PT30S`，维护者可设为
 大于零且不超过 30 秒；超时返回 408，关闭 byteBody/输入流，不提交 execution。此边界防止
 慢速上传在有界字节数之内仍无限占用授权资源，不能仅依赖浏览器取消或连接空闲超时。
-无权的浏览器文档复用宿主拒绝/退出流程；页面不存在时优先使用同一 Flow 的 404 页面，没有则正常 404。安全响应 no-store；
-hash 资产可以 private cache，但缓存的资产不提供 schema、API 或结果权限。
+无权的浏览器文档复用宿主拒绝/退出流程；页面不存在时优先使用同一 Flow 的 404 页面，没有则正常 404。
+页面、bootstrap、schema、API、轮询、编辑器和资产响应都返回 `Cache-Control: no-store`，浏览器不得缓存它们。
+本文旧版写有“hash 资产可以 private cache”。这一句与根仓组合验收不一致：根仓验收
+（`scripts/amis-apps-native-cases.mjs`）要求资产响应的 `Cache-Control` 只能是 `no-store`。是否放开浏览器缓存
+由维护者裁决；裁决并同步修改根仓验收之前，资产响应保持 `no-store`。
+
+- 每个资产的完整性（SHA-256 与构建清单一致）在插件进程内只校验一次，之后从内存提供；每个响应得到
+  自己的字节副本。
+- 每次资产请求仍然经过与首次请求相同的授权门。进程内保存已校验的资产不代替授权，撤权后请求被拒绝。
 
 ## HTML 与前端资产边界
 
@@ -360,8 +396,13 @@ JSON 使用原有严格 UTF-8、大小、深度、重复 key 及 type=page 根�
 专属文档锁，顺序为：取得锁、读取当前版本与内容、比较 If-Match、调用正式 Namespace
 保存、读回核对字节、释放锁。PostgreSQL 使用事务级 advisory lock，锁键绑定完整目标；
 哈希碰撞只增加串行等待，不扩大权限。锁等待有界，异常必须释放连接及锁。
+同一实例内同一目标的保存先在本进程排队，等待期间不持有数据库连接；排到之后再取数据库
+advisory lock。进程内排队只减少等待时占用的连接，跨实例互斥仍只由 PostgreSQL advisory lock 保证。
+进程内队列按锁键哈希分为 64 条。不同目标可能落在同一条队列上，此时一次保存要等另一次保存结束；
+总等待仍受同一锁超时限制。
 H2 仅作为独立锁测试后端，不能把 H2 结果写成 PostgreSQL 生产通过。
 不支持的数据库失败关闭，不使用仅进程内锁冒充跨 JVM 保证，不新增平行业务事实库。
+存储读写仍在 advisory lock 的事务内进行。
 
 该保证覆盖所有连接同一数据库的本插件 editor 会话及 JVM。原生上传和上游任务不参与
 editor 专属锁；保存前能检测已发生的外部变更，但不保证外部写入与保存检查/写入之间

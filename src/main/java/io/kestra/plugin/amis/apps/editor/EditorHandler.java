@@ -29,7 +29,7 @@ public final class EditorHandler {
     }
     public Mono<MutableHttpResponse<?>> handle(HttpRequest<?> request, Authentication identity, PublishedFlowAccess.Snapshot snapshot, String kind) {
         if(configuration.enabled()&&!gate.evaluationEnabled())return Mono.error(new HttpStatusException(HttpStatus.SERVICE_UNAVAILABLE,"Editor authorization is unavailable"));
-        var principal = new RbacAuthorizer.Principal(identity.getName(), List.of(), null,null,List.of());
+        var principal = RequestPrincipals.of(identity);
         java.util.function.Supplier<Mono<MutableHttpResponse<?>>> work = () -> allowed(principal, Resource.FLOW, Action.READ,
             snapshot.declarations().namespace(), snapshot.declarations().flowId(), false)
             .flatMap(ignore -> dispatch(request, principal, snapshot, kind));

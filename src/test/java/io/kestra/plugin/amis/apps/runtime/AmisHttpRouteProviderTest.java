@@ -409,6 +409,193 @@ class AmisHttpRouteProviderTest {
         verify(invocation, times(2)).submit(any(), eq(snapshot), eq("greet"), anyMap());
     }
 
+    /** A SYNC declaration with a submission the test controls. */
+    private record SubmissionCase(AmisHttpRouteProvider provider, PublishedFlowInvocation invocation, PublishedFlowAccess.Snapshot snapshot,
+                                  java.util.concurrent.atomic.AtomicInteger submits, java.util.concurrent.CountDownLatch latch) {
+        HttpRequest<byte[]> request() {
+            return authenticated(HttpRequest.POST("/company.demo/greeting-app/apis/greet", "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8))
+                .contentType(MediaType.APPLICATION_JSON_TYPE));
+        }
+        io.kestra.webserver.rbac.HttpExtensionRouteProviderV1.Target route(HttpRequest<?> request) {
+            return provider.match(request.getMethod(), request.getUri().getRawPath()).orElseThrow();
+        }
+    }
+
+    private static SubmissionCase submissionCase(boolean sync, int capacity, AsyncSubmissionRate rate) {
+        PublishedFlowAccess access = mock(PublishedFlowAccess.class);
+        PublishedFlowAccess.Snapshot snapshot = snapshot(flow(sync, false));
+        when(access.lookupAfterEntry(anyString(), anyString())).thenReturn(snapshot);
+        when(access.withFlowExecutionPermission(any(), eq(snapshot), any())).thenAnswer(call -> invokeSupplier(call.getArgument(2)));
+        PublishedFlowInvocation invocation = mock(PublishedFlowInvocation.class);
+        Execution execution = Execution.newExecution(snapshot.flow(), List.of());
+        java.util.concurrent.atomic.AtomicInteger submits = new java.util.concurrent.atomic.AtomicInteger();
+        java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
+        when(invocation.submit(any(), eq(snapshot), eq("greet"), anyMap())).thenAnswer(call -> {
+            submits.incrementAndGet();
+            latch.countDown();
+            return Mono.never();
+        });
+        when(invocation.finishRequest()).thenReturn(Mono.empty());
+        return new SubmissionCase(rate == null
+            ? new AmisHttpRouteProvider(access, invocation, mock(PublishedExecutionResults.class),
+                mock(SchemaResolver.class), mock(RuntimeAssets.class), mock(PageDocument.class), capacity)
+            : new AmisHttpRouteProvider(access, invocation, mock(PublishedExecutionResults.class),
+                new PublishedFlowSchemas(mock(io.kestra.webserver.rbac.FlowNamespaceFileReaderV1.class)), mock(RuntimeAssets.class),
+                mock(PageDocument.class), htmlDocument(), new PublishedFlowHtml(mock(io.kestra.webserver.rbac.FlowNamespaceFileReaderV1.class)),
+                capacity, java.time.Duration.ofSeconds(5), rate),
+            invocation, snapshot, submits, latch);
+    }
+
+    @Test
+    void slowUploadDoesNotHoldSyncCapacity() throws Exception {
+        var slow = submissionCase(true, 1, null);
+        CloseableByteBody body = mock(CloseableByteBody.class);
+        when(body.move()).thenReturn(body);
+        CountDownLatch reading = new CountDownLatch(1);
+        CountDownLatch closed = new CountDownLatch(1);
+        when(body.toInputStream()).thenReturn(new InputStream() {
+            @Override public int read() throws java.io.IOException {
+                reading.countDown();
+                try { Thread.sleep(10_000); } catch (InterruptedException interrupted) { Thread.currentThread().interrupt(); }
+                throw new java.io.IOException("cancelled");
+            }
+            @Override public void close() { closed.countDown(); }
+        });
+        ServerHttpRequest<?> stalled = serverRequest(HttpMethod.POST, "/company.demo/greeting-app/apis/greet", "application/json");
+        when(stalled.byteBody()).thenReturn(body);
+        reactor.core.Disposable stalledCall = Mono.from(slow.provider().handle(stalled, slow.route(stalled))).subscribe();
+        assertTrue(reading.await(2, TimeUnit.SECONDS), "the first request is inside its slow upload");
+        // The only SYNC capacity is free while that upload is pending: the next complete request is submitted, not refused.
+        var complete = slow.request();
+        reactor.core.Disposable completeCall = Mono.from(slow.provider().handle(complete, slow.route(complete))).subscribe();
+        assertTrue(slow.latch().await(2, TimeUnit.SECONDS), "a complete request must reach the submission");
+        awaitSubmissions(slow, 1);
+        // With the capacity now taken by real work, a further SYNC request is refused and creates nothing.
+        assertStatus(HttpStatus.TOO_MANY_REQUESTS, () -> Mono.from(slow.provider().handle(complete, slow.route(complete))).block());
+        assertEquals(1, slow.submits().get());
+        stalledCall.dispose();
+        completeCall.dispose();
+        assertTrue(closed.await(2, TimeUnit.SECONDS), "the cancelled upload releases its body");
+        assertEquals(1, slow.submits().get(), "the stalled upload never submitted");
+    }
+
+    @Test
+    void asyncSubmissionsAreCountedPerAccountAndRefusedBeforeTheBodyIsRead() throws Exception {
+        var clock = new java.util.concurrent.atomic.AtomicLong();
+        var limit = submissionCase(false, 1, new AsyncSubmissionRate(2, clock::get));
+        var request = limit.request();
+        var first = Mono.from(limit.provider().handle(request, limit.route(request))).subscribe();
+        var second = Mono.from(limit.provider().handle(request, limit.route(request))).subscribe();
+        awaitSubmissions(limit, 2);
+        assertStatus(HttpStatus.TOO_MANY_REQUESTS, () -> Mono.from(limit.provider().handle(request, limit.route(request))).block());
+        awaitSubmissions(limit, 2);
+        // The refusal comes before the upload: the client's body is not moved at all.
+        CloseableByteBody body = mock(CloseableByteBody.class);
+        ServerHttpRequest<?> refused = serverRequest(HttpMethod.POST, "/company.demo/greeting-app/apis/greet", "application/json");
+        when(refused.byteBody()).thenReturn(body);
+        assertStatus(HttpStatus.TOO_MANY_REQUESTS, () -> Mono.from(limit.provider().handle(refused, limit.route(refused))).block());
+        verify(body, never()).move();
+        // Another account has its own ceiling, and the window refills with time.
+        var other = authenticated(HttpRequest.POST("/company.demo/greeting-app/apis/greet", "{}".getBytes(java.nio.charset.StandardCharsets.UTF_8))
+            .contentType(MediaType.APPLICATION_JSON_TYPE));
+        ((HttpRequest<?>) other).setAttribute(io.micronaut.security.filters.SecurityFilter.AUTHENTICATION, Authentication.build("grace"));
+        var otherCall = Mono.from(limit.provider().handle(other, limit.route(other))).subscribe();
+        awaitSubmissions(limit, 3);
+        clock.set(30_000_000_000L);
+        var refilled = Mono.from(limit.provider().handle(request, limit.route(request))).subscribe();
+        awaitSubmissions(limit, 4);
+        assertStatus(HttpStatus.TOO_MANY_REQUESTS, () -> Mono.from(limit.provider().handle(request, limit.route(request))).block());
+        first.dispose(); second.dispose(); otherCall.dispose(); refilled.dispose();
+    }
+
+    @Test
+    void syncSubmissionsAreBoundedByConcurrencyOnly() throws Exception {
+        var clock = new java.util.concurrent.atomic.AtomicLong();
+        var sync = submissionCase(true, 2, new AsyncSubmissionRate(1, clock::get));
+        var first = sync.request();
+        var second = Mono.from(sync.provider().handle(first, sync.route(first))).subscribe();
+        var secondCall = Mono.from(sync.provider().handle(first, sync.route(first))).subscribe();
+        awaitSubmissions(sync, 2);
+        assertStatus(HttpStatus.TOO_MANY_REQUESTS, () -> Mono.from(sync.provider().handle(first, sync.route(first))).block());
+        awaitSubmissions(sync, 2);
+        second.dispose(); secondCall.dispose();
+    }
+
+    @Test
+    void assetResponsesStayNoStoreAndPassTheGateOnEveryRequest() throws Exception {
+        String script = "export const marker = true;";
+        String style = "body{color:black}";
+        String root = "META-INF/kestra/amis-apps/runtime/";
+        var files = Map.of(
+            root + "runtime-manifest.json", new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsBytes(Map.of("version", 1, "entry", "index.html",
+                "assets", Map.of("index.html", Map.of("sha256", hash("__AMIS_BASE__ __AMIS_CSRF__ __AMIS_BOOTSTRAP__"), "contentType", "text/html; charset=utf-8"),
+                    "assets/runtime.js", Map.of("sha256", hash(script), "contentType", "text/javascript; charset=utf-8"),
+                    "assets/index-DfIiiUEZ.js", Map.of("sha256", hash(script), "contentType", "text/javascript; charset=utf-8"),
+                    "assets/runtime.css", Map.of("sha256", hash(style), "contentType", "text/css; charset=utf-8")))),
+            root + "index.html", "__AMIS_BASE__ __AMIS_CSRF__ __AMIS_BOOTSTRAP__".getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            root + "assets/runtime.js", script.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            root + "assets/index-DfIiiUEZ.js", script.getBytes(java.nio.charset.StandardCharsets.UTF_8),
+            root + "assets/runtime.css", style.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        var assets = new RuntimeAssets(path -> {
+            byte[] bytes = files.get(path);
+            return bytes == null ? null : new ByteArrayInputStream(bytes);
+        });
+        var access = mock(PublishedFlowAccess.class);
+        var snapshot = snapshot(flow(false, false));
+        when(access.lookupAfterEntry(anyString(), anyString())).thenReturn(snapshot);
+        when(access.withFlowExecutionPermission(any(), eq(snapshot), any())).thenAnswer(call -> invokeSupplier(call.getArgument(2)));
+        var invocation = mock(PublishedFlowInvocation.class);
+        when(invocation.finishRequest()).thenReturn(Mono.empty());
+        var provider = new AmisHttpRouteProvider(access, invocation, mock(PublishedExecutionResults.class),
+            mock(SchemaResolver.class), assets, mock(PageDocument.class), 2);
+        // An asset is never left to a browser cache: every use is a request, and every request passes the gates again.
+        String hashedPath = "/company.demo/greeting-app/assets/index-DfIiiUEZ.js";
+        var hashed = authenticated(HttpRequest.GET(hashedPath));
+        var stable = authenticated(HttpRequest.GET("/company.demo/greeting-app/assets/runtime.js"));
+        var head = authenticated(HttpRequest.HEAD("/company.demo/greeting-app/assets/runtime.css"));
+        var first = asset(provider, hashed);
+        var second = asset(provider, hashed);
+        var stableResponse = asset(provider, stable);
+        var headResponse = asset(provider, head);
+        byte[] scriptBytes = script.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        for (var response : List.of(first, second, stableResponse, headResponse)) {
+            assertEquals(HttpStatus.OK, response.getStatus());
+            assertEquals("no-store", response.header("Cache-Control"));
+            assertNull(response.header("ETag"));
+            assertEquals("nosniff", response.header("X-Content-Type-Options"));
+            assertEquals("1", response.header("X-AMIS-Flow-Revision"));
+        }
+        assertArrayEquals(scriptBytes, (byte[]) first.body());
+        assertArrayEquals(scriptBytes, (byte[]) second.body());
+        assertArrayEquals(scriptBytes, (byte[]) stableResponse.body());
+        assertNull(headResponse.body());
+        assertEquals("text/css", headResponse.getContentType().map(MediaType::getName).orElse(null));
+        // The process holds one verified copy; a response never hands out that copy itself.
+        assertNotSame(first.body(), second.body());
+        ((byte[]) first.body())[0] = (byte) 'X';
+        assertArrayEquals(scriptBytes, (byte[]) asset(provider, hashed).body());
+        // The held copy does not stand in for authorization: a denial of a later request is still a denial.
+        when(access.withFlowExecutionPermission(any(), eq(snapshot), any())).thenReturn(Mono.error(new HttpStatusException(HttpStatus.FORBIDDEN, "denied")));
+        for (HttpRequest<?> denied : List.of(hashed, stable, head)) {
+            assertStatus(HttpStatus.FORBIDDEN, () -> Mono.from(provider.handle(denied, provider.match(denied.getMethod(), denied.getPath()).orElseThrow())).block());
+        }
+    }
+
+    private static MutableHttpResponse<?> asset(AmisHttpRouteProvider provider, HttpRequest<?> request) {
+        return Mono.from(provider.handle(request, provider.match(request.getMethod(), request.getPath()).orElseThrow())).block();
+    }
+
+    private static String hash(String value) throws Exception {
+        return java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+            .digest(value.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+    }
+
+    private static void awaitSubmissions(SubmissionCase pending, int expected) throws InterruptedException {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(2);
+        while (pending.submits().get() < expected && System.nanoTime() < deadline) Thread.sleep(5);
+        assertEquals(expected, pending.submits().get());
+    }
+
     private static Object invokeSupplier(Supplier<?> supplier) { return supplier.get(); }
 
     private static <T> T authenticated(T request) {
@@ -546,7 +733,9 @@ class AmisHttpRouteProviderTest {
         var files = mock(io.kestra.webserver.rbac.FlowNamespaceFileReaderV1.class);
         var request = authenticated(HttpRequest.GET("/company.demo/greeting-app/home"));
         var identity = request.getAttribute(io.micronaut.security.filters.SecurityFilter.AUTHENTICATION, Authentication.class).orElseThrow();
-        byte[] html = "<!doctype html><html><head><meta name=\"csrf-token\" content=\"__AMIS_CSRF__\"></head><body>home</body></html>"
+        byte[] html = ("<!doctype html><html><head><meta name=\"csrf-token\" content=\"__AMIS_CSRF__\"></head><body>home\n"
+            + "<script type=\"module\" src=\"./assets/runtime.js\"></script>\n"
+            + "<script src=\"/api/v1/main/namespaces/company.demo/files?path=/evil.js\"></script></body></html>")
             .getBytes(java.nio.charset.StandardCharsets.UTF_8);
         when(files.read(same(identity), eq("main"), same(selected.flow()), eq("company.demo"), eq("/home.html"), eq(1_048_576)))
             .thenReturn(Mono.just(Optional.of(new io.kestra.webserver.rbac.FlowNamespaceFileReaderV1.Content("company.demo", "/home.html", html))));
@@ -561,6 +750,14 @@ class AmisHttpRouteProviderTest {
         assertFalse(body.contains("__AMIS_CSRF__"));
         assertTrue(response.getContentType().orElseThrow().toString().startsWith("text/html"));
         assertTrue(response.header("Content-Security-Policy").contains("default-src 'self'"));
+        // The document comes from the namespace: only the canonical runtime element may carry the response nonce.
+        var nonce = java.util.regex.Pattern.compile("script-src 'nonce-([^']+)'").matcher(response.header("Content-Security-Policy"));
+        assertTrue(nonce.find());
+        assertTrue(body.contains("<script type=\"module\" src=\"./assets/runtime.js\" nonce=\"" + nonce.group(1) + "\"></script>"));
+        assertEquals(1, body.split("nonce=", -1).length - 1, "no other element may receive the nonce");
+        assertTrue(body.contains("<script src=\"/api/v1/main/namespaces/company.demo/files?path=/evil.js\"></script>"));
+        assertTrue(response.header("Content-Security-Policy").contains("form-action 'none'"));
+        assertTrue(response.header("Content-Security-Policy").contains("base-uri 'none'"));
         assertEquals("no-store", response.header("Cache-Control"));
         assertEquals("nosniff", response.header("X-Content-Type-Options"));
         assertEquals("3", response.header("X-AMIS-Flow-Revision"));

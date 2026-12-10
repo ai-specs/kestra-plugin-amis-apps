@@ -143,18 +143,33 @@ test('P1 TRANSPORT failed execution is visible', async ({page}) => {
 
 // Production shape of the simplified PageTrigger: the Flow namespace HTML document is forwarded as-is
 // (no embedded bootstrap), so the runtime must derive the Flow contract from the page URL and the
-// relative <meta name="amis-schema"> declaration before it can load anything.
+// relative <meta name="amis-schema"> declaration before it can load anything. The production response
+// also carries the forwarded-page policy: a per-response nonce on the canonical runtime element, and no
+// script trusted by its URL. HtmlDocument is held to the same text by contracts/forwarded-page-policy.json.
 const forwarded = '/company.p1/p1-async';
+const pagePolicy = JSON.parse(await readFile(new URL('../../contracts/forwarded-page-policy.json', import.meta.url), 'utf8'));
+const pageNonce = 'p1-transport-nonce-0123456789abcd';
+const runtimeElement = '<script type="module" src="./assets/runtime.js"></script>';
+// A script the document references by same-origin URL, as the namespace file route serves it: a JavaScript body, no nosniff.
+const fileRouteScript = '/api/v1/main/namespaces/company.p1/files?path=/evil.js';
 test('P1 TRANSPORT forwarded Flow HTML without embedded bootstrap renders and submits', async ({page}) => {
-  const evidence = {scope: 'test-transport', writes: [], reads: [], errors: [], schema: [], assets: [], order: []}; observations.set(page, evidence);
+  const evidence = {scope: 'test-transport', writes: [], reads: [], errors: [], schema: [], assets: [], order: [], csp: []}; observations.set(page, evidence);
   page.on('pageerror', error => evidence.errors.push({source: page.url(), message: error.message}));
+  page.on('console', message => {if (/Content Security Policy/.test(message.text())) evidence.csp.push(message.text());});
   const document = await readFile(new URL('../../examples/p1/home.html', import.meta.url), 'utf8');
   assert(!document.includes('amis-bootstrap') && document.includes('__AMIS_CSRF__'));
-  const html = document.replace('__AMIS_CSRF__', 'p1-test-transport-csrf');
+  // Production stamps the response nonce onto the canonical runtime element and onto nothing else.
+  assert.equal(document.split(runtimeElement).length, 2, 'the example carries exactly one canonical runtime element');
+  const html = document.replace('__AMIS_CSRF__', 'p1-test-transport-csrf')
+    .replace(runtimeElement, runtimeElement.replace('></script>', ` nonce="${pageNonce}"></script>`))
+    .replace('</body>', `<script src="${fileRouteScript}"></script></body>`);
+  assert.equal(html.split(pageNonce).length, 2, 'the nonce is on one element only');
   await page.route('**/*', async route => {
     const request = route.request(); const url = new URL(request.url());
     if (url.origin !== origin) return route.abort();
-    if (url.pathname === `${forwarded}/home`) return route.fulfill({contentType: 'text/html', body: html});
+    if (url.pathname === `${forwarded}/home`) return route.fulfill({status: 200, contentType: 'text/html; charset=utf-8',
+      headers: {'Content-Security-Policy': pagePolicy.contentSecurityPolicy.replace(pagePolicy.noncePlaceholder, pageNonce), 'X-Content-Type-Options': 'nosniff'}, body: html});
+    if (url.pathname + url.search === fileRouteScript) return route.fulfill({contentType: 'application/javascript', body: 'window.__namespaceFileGadget = true;'});
     // The Flow's published runtime contract: declarations and server limits, no addresses.
     if (url.pathname === `${forwarded}/bootstrap`) {evidence.order.push('bootstrap'); return route.fulfill({json: {version: 1, namespace: 'company.p1', flowId: 'p1-async', flowRevision: 2, pageIds: ['home'], apiIds: ['run'], limits: {requestTimeoutMs: 30000, pollIntervalMs: 250, pollTimeoutMs: 4000}}});}
     if (url.pathname.startsWith(`${forwarded}/assets/`)) {evidence.assets.push(url.pathname); return route.fulfill({response: await route.fetch({url: origin + url.pathname.slice(forwarded.length)})});}
@@ -181,5 +196,9 @@ test('P1 TRANSPORT forwarded Flow HTML without embedded bootstrap renders and su
   for (const stable of ['runtime.js', 'runtime.css']) assert.ok(evidence.assets.includes(`${forwarded}/assets/${stable}`), stable);
   assert.ok(evidence.assets.length >= 2 && evidence.assets.every(path => path.startsWith(`${forwarded}/assets/`)), JSON.stringify(evidence.assets));
   assert.equal(evidence.writes.length, 1); assert.equal(evidence.writes[0].name, 'CHANGED');
+  // The runtime loads and runs under the forwarded-page policy; a script trusted only by its same-origin URL is blocked.
+  assert.equal(await page.evaluate(() => window.__namespaceFileGadget), undefined, 'a script by URL must not run');
+  await expect.poll(() => evidence.csp.filter(line => line.includes(fileRouteScript)).length, {message: 'the policy reports the blocked file-route script'}).toBeGreaterThan(0);
+  assert.deepEqual(evidence.csp.filter(line => !line.includes(fileRouteScript)), [], 'nothing else is blocked by the policy');
 });
 

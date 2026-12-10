@@ -14,7 +14,6 @@ import io.kestra.webserver.rbac.RbacGate;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.exceptions.HttpStatusException;
 import io.micronaut.security.authentication.Authentication;
-import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import reactor.core.publisher.Mono;
@@ -48,7 +47,7 @@ public final class PublishedExecutionResults {
             if (!configuration.enabled()) {
                 return readBoundExecution(snapshot, selected.declaration(), executionId);
             }
-            var principal = new RbacAuthorizer.Principal(identity.getName(), List.copyOf(identity.getRoles()), null, null, List.of());
+            var principal = RequestPrincipals.of(identity);
             var resource = new RbacAuthorizer.Resource(RbacAuthorizer.Kind.EXECUTION, RbacAuthorizer.Scope.NAMESPACE,
                 "main", snapshot.declarations().namespace(), executionId);
             return gate.boundary(principal, "main", () -> gate.authorize(principal, resource, RbacAuthorizer.Action.READ).defaultIfEmpty(false)

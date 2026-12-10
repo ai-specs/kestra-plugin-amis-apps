@@ -62,6 +62,31 @@ class RuntimeAssetsTest {
         assertArrayEquals(SCRIPT, assets.asset("assets/app-123.js").orElseThrow().bytes());
     }
 
+    @Test void eachAssetIsReadAndVerifiedOnceAndResponsesStayIndependent() throws Exception {
+        var files = files();
+        var opened = new java.util.concurrent.ConcurrentHashMap<String, java.util.concurrent.atomic.AtomicInteger>();
+        var assets = new RuntimeAssets(path -> {
+            byte[] bytes = files.get(path);
+            if (bytes != null) opened.computeIfAbsent(path, key -> new java.util.concurrent.atomic.AtomicInteger()).incrementAndGet();
+            return bytes == null ? null : new ByteArrayInputStream(bytes);
+        });
+        var expected = assets.asset("assets/app-123.js").orElseThrow();
+        for (int index = 0; index < 20; index++) {
+            var served = assets.asset("assets/app-123.js").orElseThrow();
+            assertArrayEquals(SCRIPT, served.bytes());
+            assertEquals(expected.sha256(), served.sha256());
+        }
+        for (int index = 0; index < 5; index++) assertEquals(new String(TEMPLATE, StandardCharsets.UTF_8), assets.entryTemplate());
+        assertEquals(1, opened.get(ROOT + "assets/app-123.js").get(), "the script is read and verified once");
+        assertEquals(1, opened.get(ROOT + "index.html").get(), "the template is read and verified once");
+        assertEquals(1, opened.get(ROOT + "runtime-manifest.json").get(), "the manifest is read once");
+        assertEquals(3, opened.size());
+        // Bytes handed to one response stay private to it.
+        expected.bytes()[0] = 0;
+        assertArrayEquals(SCRIPT, assets.asset("assets/app-123.js").orElseThrow().bytes());
+        assertArrayEquals(SCRIPT, expected.bytes());
+    }
+
     @Test void closesManifestAndAssetStreams() throws Exception {
         var files = files();
         var closed = new java.util.concurrent.atomic.AtomicInteger();

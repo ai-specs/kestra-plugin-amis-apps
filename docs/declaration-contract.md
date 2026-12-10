@@ -108,5 +108,9 @@ triggers:
   `RuntimeLimits` 单独表示部署维护的 SYNC 总并发边界，范围为 1 至 32；
   不由每个 API 声明独立总池。HTTP 运行时使用全局 semaphore 执行此并发边界，
   `kestra.amis-apps.max-sync-concurrency` 默认 4，可配置 1 至 32；不按账号身份豁免。
+  SYNC 许可在请求体读取完成之后、创建 execution 之前获取，慢速上传不占用许可。
+  `RuntimeLimits` 同时表示每个账号每分钟的 ASYNC 提交上限，
+  `kestra.amis-apps.max-async-submissions-per-minute` 默认 300，可配置 1 至 10000；超出返回 429，
+  拒绝发生在读取请求体之前，不创建 execution。该上限由每个插件实例分别计数。
   运行时通过宿主公开执行链提交，SYNC 使用有界等待及并发许可；超时返回真实 execution
   的 pending 信封供后续轮询，取消只停止 HTTP 等待，不冒称已取消 Flow execution。不以 SSE 为契约。

@@ -12,6 +12,10 @@ import io.micronaut.http.exceptions.HttpStatusException;
 
 public final class PostgresDocumentLock implements DocumentLock {
     private static final org.slf4j.Logger LOG=org.slf4j.LoggerFactory.getLogger(PostgresDocumentLock.class);
+    // Saves of one instance queue on these before any of them takes a database connection. The stripes are shared
+    // by every lock object because the editor creates one for each save.
+    private static final java.util.concurrent.locks.ReentrantLock[] QUEUES=new java.util.concurrent.locks.ReentrantLock[64];
+    static {for(int index=0;index<QUEUES.length;index++)QUEUES[index]=new java.util.concurrent.locks.ReentrantLock();}
     private final DataSource source;
     private final Duration timeout;
     private final io.micronaut.transaction.TransactionOperations<Connection> transactions;
@@ -30,6 +34,17 @@ public final class PostgresDocumentLock implements DocumentLock {
             throw new IllegalArgumentException("Invalid editor lock configuration");
     }
     @Override public <T> T withLock(String target, Operation<T> operation) throws Exception {
+        var queue=QUEUES[Math.floorMod(target.hashCode(),QUEUES.length)];
+        // A save that waits for another save of this instance holds no database connection while it waits.
+        // The wait and the database lock share one deadline.
+        long deadline=System.nanoTime()+timeout.toNanos();
+        try {
+            if(!queue.tryLock(timeout.toNanos(),java.util.concurrent.TimeUnit.NANOSECONDS))
+                throw new HttpStatusException(HttpStatus.LOCKED,"Editor document is busy");
+        } catch(InterruptedException interrupted){Thread.currentThread().interrupt();throw new IllegalStateException("Editor lock wait interrupted",interrupted);}
+        try{return locked(target,operation,deadline);}finally{queue.unlock();}
+    }
+    private <T> T locked(String target, Operation<T> operation,long deadline) throws Exception {
         if(transactions!=null){
             var definition=new io.micronaut.transaction.TransactionDefinition(){
                 public Propagation getPropagationBehavior(){return Propagation.REQUIRES_NEW;}
@@ -38,24 +53,23 @@ public final class PostgresDocumentLock implements DocumentLock {
                 public java.util.Optional<Boolean> isReadOnly(){return java.util.Optional.of(false);}
             };
             try{return transactions.execute(definition,status->{
-                try{return acquired(status.getConnection(),target,operation);}catch(Exception failure){throw new LockFailure(failure);}
+                try{return acquired(status.getConnection(),target,operation,deadline);}catch(Exception failure){throw new LockFailure(failure);}
             });}catch(LockFailure failure){throw (Exception)failure.getCause();}
         }
         try (Connection connection = source.getConnection()) {
             connection.setAutoCommit(false);
             connection.setTransactionIsolation(Connection.TRANSACTION_READ_COMMITTED);
-            try{T result=acquired(connection,target,operation);connection.commit();return result;}
+            try{T result=acquired(connection,target,operation,deadline);connection.commit();return result;}
             catch(Exception|Error failure){try{connection.rollback();}catch(SQLException rollback){failure.addSuppressed(rollback);}throw failure;}
         }
     }
     private static final class LockFailure extends RuntimeException { LockFailure(Exception cause){super(cause);} }
-    private <T>T acquired(Connection connection,String target,Operation<T> operation)throws Exception {
+    private <T>T acquired(Connection connection,String target,Operation<T> operation,long deadline)throws Exception {
             if (!"PostgreSQL".equals(connection.getMetaData().getDatabaseProductName())) {
                 LOG.warn("Editor lock rejected unsupported JDBC database product");
                 throw new HttpStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Editor saving requires PostgreSQL coordination");
             }
             try {
-                long deadline = System.nanoTime() + timeout.toNanos();
                 try (var statement = connection.prepareStatement("SELECT pg_try_advisory_xact_lock(?)")) {
                     statement.setQueryTimeout(2);
                     statement.setLong(1, key(target));

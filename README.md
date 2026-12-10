@@ -90,7 +90,11 @@ GET /{namespace}/{flowId}/index
 http://127.0.0.1:8080/company.p1/p1-async/home
 ```
 
-页面是 Flow 命名空间中的 HTML 文档。插件在登录和权限检查通过后原样转发该 HTML；
+页面是 Flow 命名空间中的 HTML 文档。插件在登录和权限检查通过后转发该 HTML，只写入
+当前 CSRF token 和运行时脚本的 nonce。页面中只有规范的运行时脚本元素
+`<script type="module" src="./assets/runtime.js"></script>` 和它动态加载的脚本会执行；
+作者写入的其他脚本、原生 `<form>` 提交和 `<base>` 被浏览器策略拦截，页面不要使用它们。
+详见运行时契约的“转发页面策略”。
 HTML 通过同源 `./assets/runtime.js`、`./assets/runtime.css` 加载 AMIS 运行时，并通过
 `<meta name="amis-schema">` 指向同命名空间的独立 JSON schema。页面请求未登录时由宿主
 重定向到登录 URL，登录成功后返回原页面。页面不存在时，如果同一 Flow 声明了 `404` 页面，

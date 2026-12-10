@@ -131,6 +131,12 @@ class FoundationTest {
         }
         assertDoesNotThrow(() -> new RuntimeLimits(1));
         assertDoesNotThrow(() -> new RuntimeLimits(32));
+        assertEquals(300, new RuntimeLimits(4).maxAsyncSubmissionsPerMinute());
+        assertDoesNotThrow(() -> new RuntimeLimits(4, 1));
+        assertDoesNotThrow(() -> new RuntimeLimits(4, 10_000));
+        for (int limit : List.of(0, -1, 10_001)) {
+            assertThrows(IllegalArgumentException.class, () -> new RuntimeLimits(4, limit));
+        }
         assertThrows(IllegalArgumentException.class, () -> new ApiConfiguration(ApiConfiguration.Mode.SYNC, null));
         assertThrows(IllegalArgumentException.class, () -> new ApiConfiguration(null, Duration.ofSeconds(1)));
         assertThrows(IllegalArgumentException.class, () -> new ApiConfiguration(ApiConfiguration.Mode.ASYNC, Duration.ofSeconds(1)));

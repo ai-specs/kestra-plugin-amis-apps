@@ -13,7 +13,6 @@ import io.kestra.webserver.rbac.RbacGate;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.exceptions.HttpStatusException;
 import io.micronaut.security.authentication.Authentication;
-import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -69,7 +68,7 @@ public final class PublishedFlowAccess {
         if (!configuration.enabled()) {
             return Mono.defer(action);
         }
-        var principal = new RbacAuthorizer.Principal(authentication.getName(), List.copyOf(authentication.getRoles()), null, null, List.of());
+        var principal = RequestPrincipals.of(authentication);
         var resource = new RbacAuthorizer.Resource(RbacAuthorizer.Kind.FLOW, RbacAuthorizer.Scope.NAMESPACE,
             "main", snapshot.declarations().namespace(), snapshot.declarations().flowId());
         return gate.boundary(principal, "main", () -> gate.authorize(principal, resource, RbacAuthorizer.Action.READ).defaultIfEmpty(false)

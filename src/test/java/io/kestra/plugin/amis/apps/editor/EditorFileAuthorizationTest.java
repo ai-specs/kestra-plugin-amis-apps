@@ -25,9 +25,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 class EditorFileAuthorizationTest {
     @Test
@@ -40,6 +42,40 @@ class EditorFileAuthorizationTest {
             assertEquals(HttpStatus.FORBIDDEN,failure.getStatus());
         }
         verifyNoInteractions(namespaceFactory);
+    }
+
+    @Test
+    void everyEditorGateSeesTheRolesOfTheRequest() throws Exception{
+        var gate=mock(TypedAuthorizationGate.class);
+        when(gate.evaluationEnabled()).thenReturn(true);
+        var owners=new java.util.concurrent.CopyOnWriteArrayList<io.kestra.webserver.rbac.RbacAuthorizer.Principal>();
+        var identities=new java.util.concurrent.CopyOnWriteArrayList<io.kestra.webserver.rbac.RbacAuthorizer.Principal>();
+        var operations=new java.util.concurrent.CopyOnWriteArrayList<TypedAuthorization.Operation>();
+        when(gate.authorize(any(),any())).thenAnswer(invocation -> {
+            identities.add(invocation.getArgument(0));operations.add(invocation.getArgument(1));
+            return Mono.just(TypedAuthorization.Decision.allow(TypedAuthorization.QueryDomain.unrestricted()));
+        });
+        doAnswer(invocation -> {owners.add(invocation.getArgument(0));return Flux.defer((Supplier<? extends Publisher<Object>>)invocation.getArgument(2));})
+            .when(gate).boundary(any(),eq("main"),any());
+        when(gate.finishCurrent()).thenReturn(Mono.empty());
+        var namespaces=mock(io.kestra.core.storages.NamespaceFactory.class);
+        var namespace=mock(io.kestra.core.storages.Namespace.class);
+        when(namespaces.of(isNull(),eq("company.team"))).thenReturn(namespace);
+        when(namespace.get(any(java.nio.file.Path.class))).thenReturn(io.kestra.core.storages.NamespaceFile.of("company.team",java.nio.file.Path.of("/pages/home.json"),3));
+        when(namespace.getFileContent(any(io.kestra.core.storages.NamespaceFile.class))).thenReturn(new java.io.ByteArrayInputStream("{\"type\":\"page\"}".getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        var handler=new EditorHandler(gate,new RbacConfiguration(true,true),namespaces,
+            ()-> { throw new AssertionError("Data source must not be accessed"); },mock(RuntimeAssets.class),mock(PageDocument.class));
+        var request=HttpRequest.GET("/company.team/app/editor-api/file?namespace=company.team&path=/pages/home.json");
+        var response=handler.handle(request,Authentication.build("editor-user",java.util.List.of("schema-editor")),snapshot(),"editor-api/file").block();
+        assertEquals(HttpStatus.OK,response.getStatus());
+        // The management operations are the same as before; the identity that opens them now carries the request roles.
+        assertEquals(java.util.List.of(TypedAuthorization.Resource.FLOW,TypedAuthorization.Resource.NAMESPACE_FILE,
+            TypedAuthorization.Resource.NAMESPACE_FILE),operations.stream().map(TypedAuthorization.Operation::resource).toList());
+        assertEquals(1,owners.size());
+        assertEquals(3,identities.size());
+        for(var identity:owners)assertEquals("editor-user",identity.subject());
+        for(var identity:owners)assertEquals(java.util.Set.of("schema-editor"),java.util.Set.copyOf(identity.roles()));
+        for(var identity:identities)assertEquals(java.util.Set.of("schema-editor"),java.util.Set.copyOf(identity.roles()));
     }
 
     private static EditorHandler handler(io.kestra.core.storages.NamespaceFactory namespaceFactory) {

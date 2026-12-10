@@ -142,6 +142,20 @@ class PublishedFlowAccessTest {
         assertTrue(gate.actions.isEmpty());
     }
 
+    @Test void everyGateSeesTheSubjectAndTheRolesOfTheRequest() {
+        var access = access(true); var snapshot = snapshot(access);
+        assertEquals("allowed", access.withFlowExecutionPermission(Authentication.build("ordinary", List.of("flow-runner", "flow-reader")), snapshot,
+            () -> Mono.just("allowed")).block());
+        // The evaluation owner and each authorization inside it carry the subject and the roles of the request.
+        assertEquals(List.of("ordinary"), gate.owners.stream().map(RbacAuthorizer.Principal::subject).toList());
+        assertEquals(List.of(RbacAuthorizer.Action.READ, RbacAuthorizer.Action.EXECUTE), gate.actions);
+        for (var identity : gate.owners) assertEquals(Set.of("flow-runner", "flow-reader"), Set.copyOf(identity.roles()));
+        for (var identity : gate.identities) assertEquals(Set.of("flow-runner", "flow-reader"), Set.copyOf(identity.roles()));
+        assertEquals("ordinary", gate.identities.getFirst().subject());
+        assertEquals(List.of(), RequestPrincipals.of(Authentication.build("ada")).roles());
+        assertEquals("ada", RequestPrincipals.of(Authentication.build("ada")).subject());
+    }
+
     @Test void snapshotRejectsConfusedFlowAndDeclarationPairs() {
         var metadata = ProcessedFlow.of(FlowWithSource.of(stored.toBuilder().id("other").build(), "other"));
         assertThrows(HttpStatusException.class, () -> new PublishedFlowAccess.Snapshot(metadata, RouteDeclarations.from(stored)));
@@ -149,16 +163,20 @@ class PublishedFlowAccessTest {
 
     private static final class RecordingGate extends RbacGate {
         private final List<RbacAuthorizer.Action> actions = new ArrayList<>();
+        private final List<RbacAuthorizer.Principal> owners = new ArrayList<>();
+        private final List<RbacAuthorizer.Principal> identities = new ArrayList<>();
         private final AtomicInteger closed = new AtomicInteger();
         private RbacAuthorizer.Action denied;
         private boolean empty;
         private RecordingGate() { super(null); }
         @Override public Mono<Boolean> authorize(RbacAuthorizer.Principal principal, RbacAuthorizer.Resource resource, RbacAuthorizer.Action action) {
             assertEquals("main", resource.tenant()); assertEquals("company._team", resource.namespace()); assertEquals("model.test", resource.id());
+            identities.add(principal);
             actions.add(action); return empty ? Mono.empty() : Mono.just(action != denied);
         }
         @Override public <Result> Flux<Result> boundary(RbacAuthorizer.Principal principal, String tenant,
                                                        Supplier<? extends Publisher<Result>> action) {
+            owners.add(principal);
             return Flux.defer(action).doFinally(signal -> closed.incrementAndGet());
         }
     }

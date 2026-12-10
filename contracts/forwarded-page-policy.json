@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "scope": "forwarded Flow HTML page response shared by HtmlDocument and the P1 transport browser test; not an authorization list",
+  "runtimeElement": {"type": "module", "src": "./assets/runtime.js"},
+  "noncePlaceholder": "{{nonce}}",
+  "contentSecurityPolicy": "default-src 'self'; script-src 'nonce-{{nonce}}' 'strict-dynamic'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; worker-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+}

@@ -63,6 +63,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
     private final JsonInputParser parser = new JsonInputParser(1_048_576, 64);
     private final ObjectMapper mapper = new ObjectMapper();
     private final Semaphore syncCapacity;
+    private final AsyncSubmissionRate asyncSubmissions;
     private final Duration bodyReadTimeout;
     private final long pollTimeoutMs;
 
@@ -76,6 +77,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         io.micronaut.context.BeanContext beanContext,
         CsrfConfiguration csrf, CsrfTokenGenerator<HttpRequest<?>> generator, CsrfTokenValidator<HttpRequest<?>> validator,
         @Value("${kestra.amis-apps.max-sync-concurrency:4}") int maxSyncConcurrency,
+        @Value("${kestra.amis-apps.max-async-submissions-per-minute:300}") int maxAsyncSubmissionsPerMinute,
         @Value("${kestra.amis-apps.request-body-timeout:PT30S}") Duration bodyReadTimeout,
         @Value("${kestra.amis-apps.poll-timeout:PT5M}") Duration pollTimeout) {
         this.access = new PublishedFlowAccess(flows, metadata, tenants, configuration, gate);
@@ -96,7 +98,9 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         };
         this.schemas = new PublishedFlowSchemas(namespaceFiles)::resolve;
         this.html = new PublishedFlowHtml(namespaceFiles)::resolve;
-        this.syncCapacity = new Semaphore(new RuntimeLimits(maxSyncConcurrency).maxSyncConcurrency());
+        var limits = new RuntimeLimits(maxSyncConcurrency, maxAsyncSubmissionsPerMinute);
+        this.syncCapacity = new Semaphore(limits.maxSyncConcurrency());
+        this.asyncSubmissions = new AsyncSubmissionRate(limits.maxAsyncSubmissionsPerMinute());
         this.bodyReadTimeout = checkedBodyTimeout(bodyReadTimeout);
         this.pollTimeoutMs = checkedPollTimeout(pollTimeout);
     }
@@ -118,6 +122,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         this.documents = Objects.requireNonNull(documents);
         this.htmlDocuments = null;
         this.syncCapacity = new Semaphore(new RuntimeLimits(maxSyncConcurrency).maxSyncConcurrency());
+        this.asyncSubmissions = new AsyncSubmissionRate(RuntimeLimits.DEFAULT_MAX_ASYNC_SUBMISSIONS_PER_MINUTE);
         this.bodyReadTimeout = checkedBodyTimeout(bodyReadTimeout);
         this.pollTimeoutMs = checkedPollTimeout(Duration.ofMinutes(5));
     }
@@ -133,6 +138,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         this.documents = Objects.requireNonNull(documents);
         this.htmlDocuments = null;
         this.syncCapacity = new Semaphore(new RuntimeLimits(maxSyncConcurrency).maxSyncConcurrency());
+        this.asyncSubmissions = new AsyncSubmissionRate(RuntimeLimits.DEFAULT_MAX_ASYNC_SUBMISSIONS_PER_MINUTE);
         this.bodyReadTimeout = Duration.ofSeconds(30);
         this.pollTimeoutMs = checkedPollTimeout(Duration.ofMinutes(5));
     }
@@ -146,6 +152,14 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
     AmisHttpRouteProvider(PublishedFlowAccess access, PublishedFlowInvocation invocation, PublishedExecutionResults results,
         PublishedFlowSchemas schemas, RuntimeAssets assets, PageDocument documents, HtmlDocument htmlDocuments,
         PublishedFlowHtml html, int maxSyncConcurrency, Duration pollTimeout) {
+        this(access, invocation, results, schemas, assets, documents, htmlDocuments, html, maxSyncConcurrency, pollTimeout,
+            new AsyncSubmissionRate(RuntimeLimits.DEFAULT_MAX_ASYNC_SUBMISSIONS_PER_MINUTE));
+    }
+
+    AmisHttpRouteProvider(PublishedFlowAccess access, PublishedFlowInvocation invocation, PublishedExecutionResults results,
+        PublishedFlowSchemas schemas, RuntimeAssets assets, PageDocument documents, HtmlDocument htmlDocuments,
+        PublishedFlowHtml html, int maxSyncConcurrency, Duration pollTimeout, AsyncSubmissionRate asyncSubmissions) {
+        this.asyncSubmissions = Objects.requireNonNull(asyncSubmissions);
         this.pollTimeoutMs = checkedPollTimeout(pollTimeout);
         this.access = Objects.requireNonNull(access);
         this.invocation = Objects.requireNonNull(invocation);
@@ -291,10 +305,29 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
         var selected = snapshot.declarations().api(snapshot.declarations().namespace(), snapshot.declarations().flowId(), apiId);
         if (selected.status() != RouteDeclarations.Status.ACTIVE) return Mono.error(failure(HttpStatus.NOT_FOUND));
         boolean synchronous = selected.declaration().configuration().mode() == ApiConfiguration.Mode.SYNC;
-        return Mono.using(() -> {
-            if (synchronous && !syncCapacity.tryAcquire()) throw failure(HttpStatus.TOO_MANY_REQUESTS);
-            return synchronous;
-        }, acquired -> readInputs(request).flatMap(body -> invocation.submit(identity, snapshot, apiId, body))
+        // ASYNC submissions are counted per account and refused before the body is read. SYNC is bounded by its own
+        // concurrency; that capacity is taken after the body has arrived and right before the execution is created,
+        // so a slow upload never holds it and a refused request creates no execution.
+        if (!synchronous && !asyncSubmissions.tryAcquire(identity.getName())) return Mono.error(failure(HttpStatus.TOO_MANY_REQUESTS));
+        return readInputs(request).flatMap(body -> Mono.defer(() -> {
+            if (!synchronous) return invoke(identity, snapshot, apiId, body, false);
+            // The submission is assembled only after the capacity is taken, so a refused request never reaches it.
+            if (!syncCapacity.tryAcquire()) return Mono.<MutableHttpResponse<?>>error(failure(HttpStatus.TOO_MANY_REQUESTS));
+            try {
+                return invoke(identity, snapshot, apiId, body, true).doFinally(ignored -> syncCapacity.release());
+            } catch (RuntimeException | Error failure) {
+                syncCapacity.release();
+                throw failure;
+            }
+        }));
+    }
+
+    /** One submission: creates the execution and answers at once, or, for SYNC, holds the request open for the result
+     * within the declared timeout. */
+    private Mono<MutableHttpResponse<?>> invoke(Authentication identity, PublishedFlowAccess.Snapshot snapshot, String apiId,
+                                                Map<String, Object> body, boolean synchronous) {
+        var selected = snapshot.declarations().api(snapshot.declarations().namespace(), snapshot.declarations().flowId(), apiId);
+        return invocation.submit(identity, snapshot, apiId, body)
             .flatMap(submitted -> invocation.finishRequest().then(Mono.defer(() -> {
                 ApiResponseEnvelope pending = ApiResponseEnvelope.pending(snapshot.declarations(), apiId, submitted.execution().getId(),
                     new ApiResponseEnvelope.Binding(snapshot.declarations().namespace(), snapshot.declarations().flowId(), apiId,
@@ -307,7 +340,7 @@ public final class AmisHttpRouteProvider implements HttpExtensionRouteProviderV1
                     .filter(ApiResponseEnvelope::resultReady).next()
                     .timeout(selected.declaration().configuration().syncTimeout(), Mono.just(pending))
                     .map(this::envelope);
-            }))), acquired -> { if (acquired) syncCapacity.release(); });
+            })));
     }
 
     private Mono<Map<String, Object>> readInputs(HttpRequest<?> request) {

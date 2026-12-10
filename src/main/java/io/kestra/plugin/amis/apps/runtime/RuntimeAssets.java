@@ -11,6 +11,8 @@ import java.util.HexFormat;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.function.Function;
 
 public final class RuntimeAssets {
@@ -24,6 +26,9 @@ public final class RuntimeAssets {
     private final Function<String, InputStream> resources;
     private final String root;
     private final Map<String, Descriptor> manifest;
+    // Assets are read from the plugin jar, which cannot change while the plugin runs: each one is verified once.
+    private final ConcurrentMap<String, Asset> verified = new ConcurrentHashMap<>();
+    private volatile String entry;
 
     public RuntimeAssets() {
         this(ROOT);
@@ -72,17 +77,23 @@ public final class RuntimeAssets {
     }
 
     public String entryTemplate() {
-        Asset entry = load("index.html").orElseThrow();
-        String template = new String(entry.bytes(), StandardCharsets.UTF_8);
-        for (String placeholder : Set.of("__AMIS_BASE__", "__AMIS_CSRF__", "__AMIS_BOOTSTRAP__")) {
-            if (!template.contains(placeholder)) throw new IllegalStateException("AMIS runtime template is incomplete");
+        String template = entry;
+        if (template == null) {
+            template = new String(load("index.html").orElseThrow().bytes(), StandardCharsets.UTF_8);
+            for (String placeholder : Set.of("__AMIS_BASE__", "__AMIS_CSRF__", "__AMIS_BOOTSTRAP__")) {
+                if (!template.contains(placeholder)) throw new IllegalStateException("AMIS runtime template is incomplete");
+            }
+            entry = template;
         }
         return template;
     }
 
+    /** The verified asset. Its bytes are a private copy of the cached ones, so one response cannot change another. */
     public Optional<Asset> asset(String path) {
         if (!safePath(path) || path.equals("index.html")) return Optional.empty();
-        return load(path);
+        Asset cached = verified.get(path);
+        if (cached != null) return Optional.of(cached);
+        return load(path).map(asset -> verified.computeIfAbsent(path, key -> asset));
     }
 
     private Optional<Asset> load(String path) {

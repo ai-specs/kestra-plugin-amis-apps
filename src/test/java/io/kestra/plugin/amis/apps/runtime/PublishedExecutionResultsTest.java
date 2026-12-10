@@ -24,6 +24,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Supplier;
 import org.junit.jupiter.api.Test;
 import org.reactivestreams.Publisher;
@@ -40,6 +41,8 @@ class PublishedExecutionResultsTest {
         ProcessedFlow.of(FlowWithSource.of(flow, "test-source")), RouteDeclarations.from(flow));
     private final ApiTrigger trigger = flow.getTriggers().stream().filter(ApiTrigger.class::isInstance).map(ApiTrigger.class::cast).findFirst().orElseThrow();
     private final List<String> trace = new ArrayList<>();
+    private final List<RbacAuthorizer.Principal> owners = new ArrayList<>();
+    private final List<RbacAuthorizer.Principal> identities = new ArrayList<>();
     private String denied;
     private Optional<Execution> stored = Optional.of(execution(State.Type.SUCCESS));
     private Map<String, Object> values = Map.of("response", Map.of("greeting", "Hello Ada"), "sibling", Map.of("private", "not-this-api"));
@@ -53,10 +56,12 @@ class PublishedExecutionResultsTest {
     private PublishedExecutionResults service(boolean enabled) {
         var gate = new RbacGate(null) {
             @Override public Mono<Boolean> authorize(RbacAuthorizer.Principal principal, RbacAuthorizer.Resource resource, RbacAuthorizer.Action action) {
+                identities.add(principal);
                 String operation = resource.kind() + "." + action;
                 trace.add(operation); return Mono.just(!operation.equals(denied));
             }
             @Override public <Result> Flux<Result> boundary(RbacAuthorizer.Principal principal, String tenant, Supplier<? extends Publisher<Result>> action) {
+                owners.add(principal);
                 return Flux.defer(action);
             }
         };
@@ -76,6 +81,19 @@ class PublishedExecutionResultsTest {
 
     private ApiResponseEnvelope read(boolean enabled) {
         return service(enabled).read(Authentication.build("ordinary-user"), snapshot, trigger.getApiId(), "execution123").block();
+    }
+
+    @Test void everyGateSeesTheSubjectAndTheRolesOfTheRequest() {
+        read(true);
+        identities.clear(); owners.clear();
+        assertNotNull(service(true).read(Authentication.build("ordinary-user", List.of("result-reader", "flow-runner")), snapshot,
+            trigger.getApiId(), "execution123").block());
+        var expected = new RbacAuthorizer.Principal("ordinary-user", List.of("result-reader", "flow-runner"), null, null, List.of());
+        // The Flow gate and the execution gate each open one evaluation for the same identity.
+        assertEquals(2, owners.size());
+        assertEquals(4, identities.size());
+        for (var identity : owners) assertEquals(Set.copyOf(expected.roles()), Set.copyOf(identity.roles()));
+        for (var identity : identities) assertEquals(Set.copyOf(expected.roles()), Set.copyOf(identity.roles()));
     }
 
     @Test void missingDeclaredOutputRejectsWithoutExecutionLookupOrOutputRead() {

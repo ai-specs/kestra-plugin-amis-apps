@@ -180,8 +180,10 @@ manifest 的 `assets.allowlist` 是构建后每个 `assets/` 文件的精确相�
 它不修改 `build.gradle`、Java runtime 或根仓文件。
 
 
-新增 P1 控件矩阵执行 `npm run test:p1`，精确 20 项 ID 由仓库
+新增 P1 控件矩阵执行 `npm run test:p1`，精确 21 项 ID 由仓库
 `contracts/p1-cases.json` 固定，报告为 `reports/p1-transport.json`。此报告仅证明真实
-Chromium 控件与协议。生产执行门由仓库 `scripts/run-p1-production.mjs` 独立启动，
+Chromium 控件与协议。其中转发页面用例按生产响应形状下发转发页面策略：策略文本取自
+`contracts/forwarded-page-policy.json`，运行时脚本元素带 nonce；用例验证真实运行时在该策略下
+渲染和提交，并验证同源 URL 脚本被浏览器拦截。生产执行门由仓库 `scripts/run-p1-production.mjs` 独立启动，
 使用真实宿主、生产登录、Flow/schema 和执行持久化，报告为 `reports/p1-production.json`。
 正式 publisher 必须同时核对这两份报告及原有门；本目录的 transport 不能替代生产门。
