@@ -9,6 +9,15 @@ import {tableDigest, digest, queuePredicate} from './side-effects.mjs';
 import {root, sha256, writeP1Report, sourceEvidence} from './p1-report.mjs';
 const frozenSource = await sourceEvidence();
 const options = JSON.parse(await readFile(process.argv[2]));
+// /ping answers as soon as the web server listens. A standalone host starts its executor a few seconds later,
+// and a submission that arrives before then waits for the executor's confirmation. The cases start only after
+// the host reports that it is ready.
+const hostReportsReady = () => {
+  try {
+    return execFileSync('docker', ['compose', '-p', options.project, '-f', options.composePath, 'logs', '--no-color', 'kestra'],
+      {encoding: 'utf8', maxBuffer: 16 * 1024 * 1024}).includes('Kestra is ready');
+  } catch { return false; }
+};
 const scenarios = JSON.parse(await readFile(resolve(root, 'examples/p1/scenarios.json'))).scenarios;
 const results = []; let browser; let context; let page;
 const reports = resolve(root, 'ui/reports');
@@ -202,6 +211,7 @@ async function run(id, operation) {
 }
 try {
   await expect.poll(async () => {try {return (await fetch(options.baseUrl+'/ping')).status;}catch{return 0;}}, {timeout:180000,intervals:[250,500,1000]}).toBe(200);
+  await expect.poll(hostReportsReady, {timeout:180000,intervals:[500,1000]}).toBe(true);
   browser=await chromium.launch({channel:'chromium'});await loginFresh();
   const cookies=await context.cookies();const csrf=cookies.find(cookie=>['csrfToken','__Host-csrfToken'].includes(cookie.name));assert.ok(csrf,'Production CSRF cookie is required');
   const headers={'X-CSRF-TOKEN':csrf.value};

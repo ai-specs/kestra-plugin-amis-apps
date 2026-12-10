@@ -12,6 +12,10 @@ import {sourceEvidence,writeP2Report,sha256,validateP2ProductionEvidence}from'..
 import {classifyP2Diagnostics}from'../../scripts/p2-diagnostics.mjs';
 import {tableDigest,digest,queuePredicate}from'./side-effects.mjs';
 const root=resolve(import.meta.dirname,'../..'),options=JSON.parse(await readFile(process.argv[2])),sourceAtStart=sourceEvidence(root);
+// /ping answers as soon as the web server listens. A standalone host starts its executor a few seconds later,
+// and a submission that arrives before then waits for the executor's confirmation. The cases start only after
+// the host reports that it is ready.
+const hostReportsReady=()=>{try{return execFileSync('docker',['compose','-p',options.project,'-f',options.composePath,'logs','--no-color','kestra'],{encoding:'utf8',maxBuffer:16*1024*1024}).includes('Kestra is ready');}catch{return false;}};
 const manifest=JSON.parse(await readFile(resolve(root,'contracts/p2-cases.json'))),data=JSON.parse(await readFile(resolve(root,'examples/p2/scenarios.json'))),baseline=data.scenarios[0];
 const reports=resolve(root,'ui/reports'),directory=resolve(reports,'p2-production-evidence'),host=JSON.parse(await readFile(resolve(root,'.integration/host-provenance.json')));
 await rm(directory,{recursive:true,force:true});await mkdir(directory,{recursive:true});
@@ -162,7 +166,9 @@ async function operation(index,e){
 }
 let csrfHeaders={};
 try{
- await expect.poll(async()=>{try{return(await fetch(options.baseUrl+'/ping')).status;}catch{return 0;}},{timeout:180000,intervals:[250,500,1000]}).toBe(200);browser=await chromium.launch({channel:'chromium'});await login();csrfHeaders=await csrf();
+ await expect.poll(async()=>{try{return(await fetch(options.baseUrl+'/ping')).status;}catch{return 0;}},{timeout:180000,intervals:[250,500,1000]}).toBe(200);
+ await expect.poll(hostReportsReady,{timeout:180000,intervals:[500,1000]}).toBe(true);
+ browser=await chromium.launch({channel:'chromium'});await login();csrfHeaders=await csrf();
  failurePhase='seed-flows-and-schema';for(const s of data.scenarios){await saveFlow(s.flow);for(const p of s.pages){await upload(s.namespace,p.htmlNamespaceFile,await readFile(resolve(root,p.html)),'text/html');await upload(s.namespace,p.namespaceFile,await readFile(resolve(root,p.schema)));}}
  failurePhase='case-loop';for(const[index,id]of manifest.production.entries()){
   let status='passed',error,e={schemaVersion:1,scope:'production-execution',synthetic:false,caseId:id,caller:options.username,consoleErrors:[],flows:[],executionIds:[]};

@@ -35,9 +35,12 @@ const original={...JSON.parse(await readFile(resolve(root,'examples/p3/home.json
   definitions:{editorParent:{$ref:'nsfile://'+filePath}}};
 const compose=args=>execFileSync('docker',['compose','-p',options.project,'-f',options.composePath,...args],{encoding:'utf8',maxBuffer:32*1024*1024});
 const rows=sql=>JSON.parse(compose(['exec','-T','postgres','psql','-U','amis_p1','-d','amis_p1','-At','-c',sql]).trim());
+// /ping answers as soon as the web server listens. A standalone host starts its executor a few seconds later,
+// and a submission that arrives before then waits for the executor's confirmation. The cases continue only after
+// the host reports that it is ready.
 async function ready(){
   const end=Date.now()+180000;
-  while(Date.now()<end){try{if((await fetch(options.baseUrl+'/ping')).ok)return;}catch{}await new Promise(done=>setTimeout(done,500));}
+  while(Date.now()<end){try{if((await fetch(options.baseUrl+'/ping')).ok&&compose(['logs','--no-color','kestra']).includes('Kestra is ready'))return;}catch{}await new Promise(done=>setTimeout(done,500));}
   throw Error('Primary host readiness deadline exceeded');
 }
 async function verifySessionIdentity(username){
@@ -169,8 +172,17 @@ async function raceEditors(evidence,secondOrigin){
     assert.equal(values[0].ifMatch,values[1].ifMatch);
     const winner=values.find(item=>item.status===200),loser=values.find(item=>item.status===412);
     const bytes=await nativeBytes();assert.equal(bytes.toString(),winner.requestBody);assert.equal(sha256(bytes),winner.body.sha256);
-    assert.equal(await readNativeCode([page,other.page][loser.index]),loser.requestBody);
-    evidence.loserDraft=await readNativeCode([page,other.page][loser.index]);
+    // The loser's editor reloads asynchronously after the 412; a single read can catch Monaco mid-clear.
+    // Read until two consecutive reads agree, then require the loser's whole draft to have survived.
+    const loserPage=[page,other.page][loser.index];
+    let loserDraft=await readNativeCode(loserPage),stable=0;
+    for(let attempt=0;attempt<20&&stable<2;attempt++){
+      await new Promise(done=>setTimeout(done,250));
+      const again=await readNativeCode(loserPage);
+      stable=again===loserDraft?stable+1:(loserDraft=again,0);
+    }
+    assert.equal(loserDraft,loser.requestBody);
+    evidence.loserDraft=loserDraft;
     evidence.responses=values;evidence.winnerIndex=winner.index;evidence.savedBytes={text:bytes.toString(),sha256:sha256(bytes)};
     evidence.identities=[identity,other.identity];evidence.sameOpenedVersion=opened[0].etag;
   }finally{await other.context.close();}
