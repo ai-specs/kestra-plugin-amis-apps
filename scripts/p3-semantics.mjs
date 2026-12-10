@@ -24,8 +24,10 @@ export function checkProductionCase(value){
     assert.ok(value.noList.audit.some(item=>item.operation.startsWith('NAMESPACE_FILE:LIST')));
     assert.ok(!value.noList.audit.some(item=>item.kind==='namespace'));
     const listing=value.audit.findIndex(item=>item.operation.startsWith('NAMESPACE_FILE:LIST'));
-    const enumeration=value.audit.findIndex(item=>item.kind==='namespace'&&item.operation.endsWith(':children'));
-    assert.ok(listing>=0&&enumeration>listing);
+    const inspection=value.audit.findIndex(item=>item.kind==='namespace'&&item.operation.endsWith(':getFileMetadata'));
+    assert.ok(listing>=0&&inspection>listing);
+    assert.ok(!value.audit.some(item=>item.kind==='namespace'&&item.operation.endsWith(':children')));
+    assert.deepEqual(value.rootResponse,[{path:'/pages',directory:true}]);
   }
   if(id==='P3-P03-save-render-readback'){
     assert.deepEqual(value.removedCreateApis.map(row=>[row.method,row.kind,row.status]),[['POST','file',404],['POST','directory',404]]);

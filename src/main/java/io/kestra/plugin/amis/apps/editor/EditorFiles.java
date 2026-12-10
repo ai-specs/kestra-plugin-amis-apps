@@ -1,6 +1,7 @@
 package io.kestra.plugin.amis.apps.editor;
 
 import io.kestra.core.storages.NamespaceFactory;
+import io.kestra.core.storages.FileAttributes;
 import io.kestra.core.storages.NamespaceFile;
 import io.kestra.plugin.amis.apps.domain.Identifiers;
 import io.kestra.plugin.amis.apps.domain.SchemaReference;
@@ -8,16 +9,17 @@ import io.kestra.plugin.amis.apps.domain.AmisSchema;
 import io.micronaut.http.HttpStatus;
 import io.micronaut.http.exceptions.HttpStatusException;
 import java.io.ByteArrayInputStream;
+import java.io.FileNotFoundException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.security.MessageDigest;
-import java.util.Arrays;
 import java.util.HexFormat;
 import java.util.List;
 
 public final class EditorFiles {
     public static final int MAX_BYTES = 1_048_576;
+    static final int MAX_TREE_FILES = 500;
     private final NamespaceFactory factory;
     private final DocumentLock lock;
     public EditorFiles(NamespaceFactory factory, DocumentLock lock) { this.factory = factory; this.lock = lock; }
@@ -44,23 +46,22 @@ public final class EditorFiles {
         String etag = "\"" + hash((target.key() + "\0" + file.revision() + "\0" + sha).getBytes(StandardCharsets.UTF_8)) + "\"";
         return new Content(target.namespace(), target.path(), file.revision(), sha, etag, text, target.readonly());
     }
-    public List<Entry> tree(String storageTenant, String flowNamespace, String namespace, String directory) throws Exception {
-        Identifiers.namespace(flowNamespace); Identifiers.namespace(namespace);
-        if (!namespace.equals(flowNamespace) && !flowNamespace.startsWith(namespace + ".")) throw denied();
-        if (storageTenant != null && !storageTenant.equals("main")) throw bad();
-        if (!directory.equals("/")) new SchemaReference(directory + "/placeholder.json");
-        var children = factory.of(storageTenant, namespace).children(directory, true);
-        if (children.size() > 500) throw new HttpStatusException(HttpStatus.REQUEST_ENTITY_TOO_LARGE, "Directory exceeds editor limit");
+    List<Entry> tree(String storageTenant, String flowNamespace, String namespace, String directory, List<String> visiblePaths) throws Exception {
+        new Target(storageTenant,flowNamespace,namespace,directory.equals("/")?"/placeholder.json":directory+"/placeholder.json");
+        if (visiblePaths.size() > MAX_TREE_FILES) throw new HttpStatusException(HttpStatus.REQUEST_ENTITY_TOO_LARGE, "Directory exceeds editor limit");
+        if (visiblePaths.isEmpty()) return List.of();
         String prefix=directory.equals("/")?"/":directory+"/";
+        var files = factory.of(storageTenant, namespace);
         var entries=new java.util.TreeMap<String,Entry>();
-        for(var child:children){
-            String childPath=child.getPath();
-            if(!childPath.startsWith(prefix)||childPath.equals(directory)||childPath.equals(prefix))continue;
-            String relative=childPath.substring(prefix.length());
-            int separator=relative.indexOf('/');
-            if(separator>=0){String path=prefix+relative.substring(0,separator);entries.put(path,new Entry(path,true));}
-            else if(child.isDirectory()){String path=childPath.endsWith("/")?childPath.substring(0,childPath.length()-1):childPath;entries.put(path,new Entry(path,true));}
-            else if(childPath.endsWith(".json"))entries.put(childPath,new Entry(childPath,false));
+        for(String path:visiblePaths){
+            new SchemaReference(path);
+            if(!path.startsWith(prefix))continue;
+            try {
+                if(files.getFileMetadata(Path.of(path)).getType()!=FileAttributes.FileType.File)continue;
+            } catch(FileNotFoundException absent) { continue; }
+            int separator=path.indexOf('/',prefix.length());
+            String entry=separator>=0?path.substring(0,separator):path;
+            entries.put(entry,new Entry(entry,separator>=0));
         }
         return List.copyOf(entries.values());
     }

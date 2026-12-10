@@ -78,6 +78,55 @@ class EditorFileAuthorizationTest {
         for(var identity:identities)assertEquals(java.util.Set.of("schema-editor"),java.util.Set.copyOf(identity.roles()));
     }
 
+    @Test void treeUsesFlowDeclarationAndExactListReadIntersectionBeforeStorage()throws Exception {
+        var namespaces=mock(io.kestra.core.storages.NamespaceFactory.class);
+        var files=mock(io.kestra.core.storages.Namespace.class);
+        when(namespaces.of(isNull(),eq("company.team"))).thenReturn(files);
+        var gate=mock(TypedAuthorizationGate.class);
+        when(gate.evaluationEnabled()).thenReturn(true);
+        var listScope=new TypedAuthorization.QueryDomain(java.util.List.of("company.team"),java.util.List.of(),java.util.List.of(),true,true,
+            TypedAuthorization.DomainKind.RESTRICTED,java.util.List.of(new TypedAuthorization.QueryDomain.ResourceDomain(java.util.List.of("company.team"),
+                java.util.List.of(),java.util.List.of(),java.util.List.of("/pages/home.json","/missing.json","/read-denied/secret.json","/undeclared/other.json"))));
+        when(gate.authorize(any(),any())).thenAnswer(call->{
+            TypedAuthorization.Operation operation=call.getArgument(1);
+            if(operation.action()==TypedAuthorization.Action.LIST)return Mono.just(TypedAuthorization.Decision.allow(listScope));
+            if("/read-denied/secret.json".equals(operation.resourceId()))return Mono.just(TypedAuthorization.Decision.deny("read denied"));
+            return Mono.just(TypedAuthorization.Decision.allow(TypedAuthorization.QueryDomain.unrestricted()));
+        });
+        doAnswer(call->Flux.defer((Supplier<? extends Publisher<Object>>)call.getArgument(2))).when(gate).boundary(any(),eq("main"),any());
+        when(gate.finishCurrent()).thenReturn(Mono.empty());
+        when(files.children("/",true)).thenReturn(java.util.stream.Stream.of("/pages/home.json","/list-denied/hidden.json","/read-denied/secret.json","/undeclared/other.json")
+            .map(path->io.kestra.core.models.namespaces.files.NamespaceFileMetadata.builder().namespace("company.team").path(path).revision(1).last(true).build()).toList());
+        var metadata=mock(io.kestra.core.storages.FileAttributes.class);
+        when(metadata.getType()).thenReturn(io.kestra.core.storages.FileAttributes.FileType.File);
+        when(files.getFileMetadata(java.nio.file.Path.of("/pages/home.json"))).thenReturn(metadata);
+        when(files.getFileMetadata(java.nio.file.Path.of("/missing.json"))).thenThrow(new java.io.FileNotFoundException());
+        var handler=new EditorHandler(gate,new RbacConfiguration(true,true),namespaces,
+            ()->{throw new AssertionError("tree must not write");},mock(RuntimeAssets.class),mock(PageDocument.class));
+        assertTree(handler,"/",java.util.List.of(new EditorFiles.Entry("/pages",true)));
+        assertTree(handler,"/pages",java.util.List.of(new EditorFiles.Entry("/pages/home.json",false)));
+        assertTree(handler,"/list-denied",java.util.List.of());
+        org.mockito.Mockito.verify(files,org.mockito.Mockito.never()).children(any(),org.mockito.ArgumentMatchers.anyBoolean());
+        for(String path:java.util.List.of("/list-denied/hidden.json","/read-denied/secret.json","/undeclared/other.json"))
+            org.mockito.Mockito.verify(files,org.mockito.Mockito.never()).getFileMetadata(java.nio.file.Path.of(path));
+    }
+
+    private static void assertTree(EditorHandler handler,String path,java.util.List<EditorFiles.Entry> expected) {
+        var request=HttpRequest.GET("/company.team/app/editor-api/tree?namespace=company.team&path="+path);
+        var response=handler.handle(request,Authentication.build("editor-user"),snapshot("""
+            namespace: company.team
+            id: app
+            revision: 1
+            triggers:
+              - {id: home-page, type: io.kestra.plugin.amis.apps.PageTrigger, pageId: home, html: 'nsfile:///pages/home.html'}
+              - {id: absent-page, type: io.kestra.plugin.amis.apps.PageTrigger, pageId: absent, html: 'nsfile:///missing.html'}
+              - {id: hidden-page, type: io.kestra.plugin.amis.apps.PageTrigger, pageId: hidden, html: 'nsfile:///list-denied/hidden.html'}
+              - {id: secret-page, type: io.kestra.plugin.amis.apps.PageTrigger, pageId: secret, html: 'nsfile:///read-denied/secret.html'}
+            """),"editor-api/tree").block();
+        assertEquals(HttpStatus.OK,response.getStatus());
+        assertEquals(expected,response.body());
+    }
+
     private static EditorHandler handler(io.kestra.core.storages.NamespaceFactory namespaceFactory) {
         var gate=mock(TypedAuthorizationGate.class);
         org.mockito.Mockito.when(gate.evaluationEnabled()).thenReturn(true);
@@ -97,7 +146,7 @@ class EditorFileAuthorizationTest {
     }
 
     private static PublishedFlowAccess.Snapshot snapshot() {
-        Flow flow=new YamlParser().parse("""
+        return snapshot("""
             namespace: company.team
             id: app
             revision: 1
@@ -106,7 +155,11 @@ class EditorFileAuthorizationTest {
                 type: io.kestra.plugin.amis.apps.PageTrigger
                 pageId: home
                 html: nsfile:///home.html
-            """,Flow.class);
+            """);
+    }
+
+    private static PublishedFlowAccess.Snapshot snapshot(String yaml) {
+        Flow flow=new YamlParser().parse(yaml,Flow.class);
         return new PublishedFlowAccess.Snapshot(
             ProcessedFlow.of(io.kestra.core.services.FlowParsingService.toFlowWithSource(flow)),
             RouteDeclarations.from(flow));

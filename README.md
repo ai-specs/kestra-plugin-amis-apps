@@ -146,7 +146,7 @@ http://127.0.0.1:8080/company.p1/p1-async/editor
 
 ## 编辑页面
 
-访问 `/{namespace}/{flowId}/editor`。编辑器显示该 Flow 声明的页面及 namespace 文件树，
+访问 `/{namespace}/{flowId}/editor`。编辑器的文件树仅显示当前 Flow 声明且有文件列表与读取权限的页面 schema。
 编辑工作区直接使用 `amis-editor` 整体组件，组件面板、画布、属性面板及撤销重做由该组件提供，
 不是本插件仿制的编辑布局。支持桌面/手机画布、原生“代码”模式、保存和刷新读回；
 早期编辑器页面自实现的代码模式已废弃。

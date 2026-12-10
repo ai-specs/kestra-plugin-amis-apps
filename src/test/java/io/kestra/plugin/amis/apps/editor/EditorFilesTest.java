@@ -13,14 +13,15 @@ import java.util.concurrent.atomic.*;
 class EditorFilesTest {
     @Test void treeSynthesizesDirectDirectoriesFromExistingDescendants() throws Exception {
         var factory=mock(NamespaceFactory.class);var namespace=mock(Namespace.class);when(factory.of(null,"company")).thenReturn(namespace);
-        var home=io.kestra.core.models.namespaces.files.NamespaceFileMetadata.builder().namespace("company").path("/pages/home.json").revision(1).last(true).build();
-        when(namespace.children("/",true)).thenReturn(java.util.List.of(home));
-        when(namespace.children("/pages",true)).thenReturn(java.util.List.of(home));
+        var home=mock(FileAttributes.class);
+        when(home.getType()).thenReturn(FileAttributes.FileType.File);
+        when(namespace.getFileMetadata(Path.of("/pages/home.json"))).thenReturn(home);
         var files=new EditorFiles(factory,null);
-        assertEquals(java.util.List.of(new EditorFiles.Entry("/pages",true)),files.tree(null,"company","company","/"));
-        assertEquals(java.util.List.of(new EditorFiles.Entry("/pages/home.json",false)),files.tree(null,"company","company","/pages"));
-        when(namespace.children("/",true)).thenReturn(java.util.Collections.nCopies(501,home));
-        assertEquals(413,assertThrows(HttpStatusException.class,()->files.tree(null,"company","company","/")).getStatus().getCode());
+        var paths=java.util.List.of("/pages/home.json");
+        assertEquals(java.util.List.of(new EditorFiles.Entry("/pages",true)),files.tree(null,"company","company","/",paths));
+        assertEquals(java.util.List.of(new EditorFiles.Entry("/pages/home.json",false)),files.tree(null,"company","company","/pages",paths));
+        assertEquals(413,assertThrows(HttpStatusException.class,()->files.tree(null,"company","company","/",java.util.Collections.nCopies(501,"/pages/home.json"))).getStatus().getCode());
+        verify(namespace,never()).children(anyString(),anyBoolean());
         verify(namespace,never()).getFileContent(any(NamespaceFile.class));
     }
     private static final byte[] ORIGINAL = "{\"type\":\"page\",\"title\":\"before\"}".getBytes();

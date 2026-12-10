@@ -95,13 +95,20 @@ public final class EditorHandler {
         if(!ns.equals(targetNs))return Mono.error(new HttpStatusException(HttpStatus.FORBIDDEN,"Editor file management is limited to its URL namespace"));
         if(kind.equals("editor-api/tree")) {
             new EditorFiles.Target(tenant,ns,targetNs,path.equals("/")?"/placeholder.json":path+"/placeholder.json");
-            return allowed(principal,Resource.NAMESPACE_FILE,Action.LIST,targetNs,null,true).flatMap(decision ->
-                Mono.fromCallable(()->files.tree(tenant,ns,targetNs,path))
-                    .flatMapMany(reactor.core.publisher.Flux::fromIterable)
-                    .concatMap(entry->entry.directory()?Mono.just(entry):allowed(principal,Resource.NAMESPACE_FILE,Action.READ,targetNs,entry.path(),false)
-                        .map(read->entry).onErrorResume(HttpStatusException.class,error->error.getStatus()==HttpStatus.FORBIDDEN
+            return allowed(principal,Resource.NAMESPACE_FILE,Action.LIST,targetNs,null,true).flatMap(decision -> {
+                var listScope=decision.scope().effectiveDomain();
+                String directoryPrefix=path.equals("/")?"/":path+"/";
+                var candidates=snapshot.declarations().pages().stream().filter(page->!page.disabled())
+                    .map(page->page.html().schema().path()).distinct()
+                    .filter(file->file.startsWith(directoryPrefix)&&listScope.allows(targetNs,file)).toList();
+                return reactor.core.publisher.Flux.fromIterable(candidates)
+                    .concatMap(file->allowed(principal,Resource.NAMESPACE_FILE,Action.READ,targetNs,file,false)
+                        .filter(read->read.scope().resourceAllowed(targetNs,file)).map(read->file)
+                        .onErrorResume(HttpStatusException.class,error->error.getStatus()==HttpStatus.FORBIDDEN
                             ?Mono.empty():Mono.error(error)),1)
-                    .collectList().map(HttpResponse::ok));
+                    .take(EditorFiles.MAX_TREE_FILES+1L)
+                    .collectList().flatMap(visible->Mono.fromCallable(()->HttpResponse.ok(files.tree(tenant,ns,targetNs,path,visible))));
+            });
         }
         var target=new EditorFiles.Target(tenant,ns,targetNs,path);
         return allowed(principal,Resource.NAMESPACE_FILE,Action.READ,targetNs,path,false).flatMap(ignore -> {
