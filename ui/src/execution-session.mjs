@@ -7,17 +7,17 @@ export function createExecutionSession(config, options, storage) {
   const modern = Array.isArray(config.apiIds);
   const entries = new Map();
   let refreshRequired = false;
-  function apiPath(raw) {
+  function apiPath(raw, {requireDeclaration = true} = {}) {
     const value = typeof raw === 'string' && /^[A-Za-z0-9_][A-Za-z0-9_-]{0,99}$/.test(raw) ? config.apiBase + raw : raw;
     const url = safeUrl(value, options.origin);
     const id = url.pathname.slice(config.apiBase.length);
-    if (!url.pathname.startsWith(config.apiBase) || !/^[A-Za-z0-9_][A-Za-z0-9_-]{0,99}$/.test(id) || modern && !config.apiIds.includes(id)) throw new Error('Only same Flow POST API is allowed');
+    if (!url.pathname.startsWith(config.apiBase) || !/^[A-Za-z0-9_][A-Za-z0-9_-]{0,99}$/.test(id) || requireDeclaration && modern && !config.apiIds.includes(id)) throw new Error('Only same Flow POST API is allowed');
     return url.pathname;
   }
   const keyFor = api => modern ? `amis.execution.v2:${config.namespace}/${config.flowId}/${config.pageId}/${api.slice(config.apiBase.length)}` : legacyKey;
-  function validate(value, version, api) {
+  function validate(value, version, api, pathOptions) {
     if (!value || value.version !== version || !['submitting', 'pending'].includes(value.phase) || Object.keys(value).some(key => !(value.phase === 'pending' ? ['version', 'phase', 'apiUrl', 'executionId', 'executionUrl'] : ['version', 'phase', 'apiUrl']).includes(key))) throw new Error('Invalid execution recovery record');
-    const actual = apiPath(value.apiUrl);
+    const actual = apiPath(value.apiUrl, pathOptions);
     if (api && actual !== api) throw new Error('Recovery record belongs to another API');
     if (value.phase === 'pending') validateExecutionUrl(value.executionUrl, safeUrl(actual, options.origin), value.executionId, options.origin);
     return value.phase === 'pending' ? {version, phase: value.phase, apiUrl: actual, executionId: value.executionId, executionUrl: value.executionUrl} : {version, phase: value.phase, apiUrl: actual};
@@ -50,13 +50,18 @@ export function createExecutionSession(config, options, storage) {
     for (const id of config.apiIds) get(config.apiBase + id);
     const old = storage.getItem(legacyKey);
     if (old) {
-      const record = validate(JSON.parse(old), 1);
-      const entry = get(record.apiUrl), migrated = {...record, version: 2};
-      if (entry.current && canonicalInputs(entry.current) !== canonicalInputs(migrated)) throw new Error('Conflicting legacy execution recovery records');
-      if (!entry.current) storage.setItem(keyFor(entry.api), JSON.stringify(migrated));
-      // On failure keep the legacy record. No implicit POST is ever attempted.
-      storage.removeItem(legacyKey);
-      entry.current = migrated; options.onRecovery?.(migrated, entry.api);
+      const record = validate(JSON.parse(old), 1, undefined, {requireDeclaration: false});
+      // A removed API cannot be resumed or submitted, but its record survives a later re-addition.
+      // Unrelated declarations never inherit the record and do not depend on its migration.
+      const entry = entries.get(record.apiUrl);
+      if (entry) {
+        const migrated = {...record, version: 2};
+        if (entry.current && canonicalInputs(entry.current) !== canonicalInputs(migrated)) throw new Error('Conflicting legacy execution recovery records');
+        if (!entry.current) storage.setItem(keyFor(entry.api), JSON.stringify(migrated));
+        // On failure keep the legacy record. No implicit POST is ever attempted.
+        storage.removeItem(legacyKey);
+        entry.current = migrated; options.onRecovery?.(migrated, entry.api);
+      }
     }
   } else {
     const old = storage.getItem(legacyKey);

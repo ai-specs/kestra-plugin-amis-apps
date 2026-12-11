@@ -98,6 +98,23 @@ test('P2 legacy v1 migration writes v2 before deleting, no POST and preserves ex
  const session=createExecutionSession(config,opts(()=>{throw Error('No request during migration');}),storage);
  assert.deepEqual(ops,['set','remove']);assert.equal(session.snapshots()[0].recovery.executionId,'id-alpha');assert.equal(JSON.parse(storage.getItem(key('alpha'))).version,2);
 });
+test('P2 removed API keeps its legacy record without blocking schema or a different API',async()=>{
+ const storage=store(),calls=[],legacy='amis.execution.v1:company.p2/app/home';
+ const record=JSON.stringify({version:1,phase:'pending',apiUrl:prefix+'/apis/removed',executionId:'id-removed',executionUrl:pending('removed').executionUrl});
+ storage.setItem(legacy,record);
+ for(let reload=0;reload<2;reload++){
+  const session=createExecutionSession(config,opts(async(url,init)=>{
+   calls.push([new URL(url).pathname,init.method]);
+   if(init.method==='GET')return new Response('{"type":"page"}',{headers:{'X-AMIS-Flow-Revision':'3','X-AMIS-Schema-SHA256':'a'.repeat(64)}});
+   return response(ready('beta'));
+  }),storage);
+  assert.equal((await session.schema()).type,'page');
+  assert.equal((await session.fetcher(request('beta'))).data.data.api,'beta');
+  await assert.rejects(session.fetcher(request('removed')),/Only same Flow POST API is allowed/);
+  assert.equal(storage.getItem(legacy),record);
+ }
+ assert.deepEqual(calls,Array.from({length:2},()=>[[config.schemaUrl,'GET'],[prefix+'/apis/beta','POST']]).flat());
+});
 test('P2 conflicting and unwritable v2 migration preserve v1 without replay',()=>{
  for(const conflict of [true,false]){
   const storage=store(),legacy='amis.execution.v1:company.p2/app/home';storage.setItem(legacy,JSON.stringify({version:1,phase:'submitting',apiUrl:prefix+'/apis/alpha'}));
