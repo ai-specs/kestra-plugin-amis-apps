@@ -394,7 +394,6 @@ P3 使用独立编辑器文档与独立前端构建，运行页面不得装载 e
 namespace 返回403，不读取目标存储。
 编辑器不再提供关联资源发现、展示或父级只读打开能力。AMIS 页面中的数据初始化由
 JSON 内 `initApi`、`schemaApi` 等 API 字段表达；文件树仅展示当前 Flow 声明的页面 JSON。
-普通文件树、读取和更新接口仅接受该 namespace；不存在跨 namespace 关联资源接口。
 保存只更新已存在的当前 namespace JSON 页面，显式绑定 namespace 和规范绝对 path。
 打开响应提供原始字节摘要、revision 和带引号的 opaque ETag；If-Match 必须精确回传
 单个 token，不接受通配符。token 绑定 tenant、namespace、path、revision 和原始字节 SHA-256。
