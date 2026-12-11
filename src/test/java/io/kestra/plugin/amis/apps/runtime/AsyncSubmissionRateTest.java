@@ -37,6 +37,19 @@ class AsyncSubmissionRateTest {
         assertThrows(IllegalArgumentException.class, () -> new AsyncSubmissionRate(-1, clock::get));
     }
 
+    @Test void sweepsIdleAccountsWithoutRestoringAnActiveAccountsAllowance() {
+        var clock = new AtomicLong();
+        var rate = new AsyncSubmissionRate(1, clock::get);
+        assertTrue(rate.tryAcquire("idle"));
+        clock.set(MINUTE - 1);
+        assertTrue(rate.tryAcquire("active"));
+        clock.set(MINUTE);
+        assertFalse(rate.tryAcquire("active"));
+        assertEquals(1, rate.trackedAccounts());
+        assertTrue(rate.tryAcquire("idle"));
+        assertFalse(rate.tryAcquire("idle"));
+    }
+
     @Test void anAccountThatStaysIdleForManyDaysSubmitsAgainWithOneFullAllowance() {
         // Idle time times the ceiling no longer fits a long: after 400 days with the default ceiling, after 11 days
         // with the largest one.
