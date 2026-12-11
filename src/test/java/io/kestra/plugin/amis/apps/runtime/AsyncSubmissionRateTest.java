@@ -48,6 +48,9 @@ class AsyncSubmissionRateTest {
         assertEquals(1, rate.trackedAccounts());
         assertTrue(rate.tryAcquire("idle"));
         assertFalse(rate.tryAcquire("idle"));
+        clock.set(2 * MINUTE);
+        assertTrue(rate.tryAcquire("new-account"));
+        assertEquals(1, rate.trackedAccounts(), "later sweeps must also reclaim previously active accounts");
     }
 
     @Test void anAccountThatStaysIdleForManyDaysSubmitsAgainWithOneFullAllowance() {
