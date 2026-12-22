@@ -1,6 +1,7 @@
 """Run only reviewed source checks with act; never execute publication jobs."""
 import hashlib
 import os
+import shlex
 from pathlib import Path
 import subprocess as sp
 import tempfile
@@ -37,6 +38,9 @@ for step in job["steps"]:
             raise SystemExit("Install PyYAML==6.0.3")
         step["run"] = "python3 scripts/test-workflow-concurrency.py"
     step["run"] = step["run"].replace("install --with-deps chromium", "install chromium")
+    work = checkout / step.pop("working-directory", ".")
+    step["run"] = (f"export GITHUB_WORKSPACE={shlex.quote(str(checkout))}\n"
+                   f"cd {shlex.quote(str(work))}\n" + step["run"])
     steps.append(step)
 job["steps"] = steps
 job["runs-on"] = "local-host"
