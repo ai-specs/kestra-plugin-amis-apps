@@ -2,6 +2,7 @@
 import hashlib
 import os
 import shlex
+import re
 from pathlib import Path
 import subprocess as sp
 import tempfile
@@ -27,6 +28,18 @@ sp.run(["git", "clone", "-q", "--local", "--no-hardlinks", str(root), str(checko
 if output("git", "-C", checkout, "rev-parse", "HEAD") != output("git", "rev-parse", "HEAD"):
     raise SystemExit("Checkout mismatch")
 print("Scope: domain-and-thin-jar only; no release or upload.", area, flush=True)
+# Reuse bytes, not an executable from an earlier checkout.
+cache = root / ".work/gradle.zip"
+if cache.is_file():
+    launcher = (checkout / "scripts/gradle.sh").read_text()
+    digest = re.search(r"^SHA256=([0-9a-f]{64})$", launcher, re.M)[1]
+    tools = checkout / ".work/tools"
+    tools.mkdir(parents=True)
+    archive = tools / "gradle.zip"
+    archive.write_bytes(cache.read_bytes())
+    if hashlib.sha256(archive.read_bytes()).hexdigest() != digest:
+        raise SystemExit("Cached Gradle digest mismatch")
+    sp.run(["unzip", "-q", archive, "-d", tools], check=True)
 steps = []
 for step in job["steps"]:
     if "uses" in step:
