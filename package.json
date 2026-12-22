@@ -1,0 +1,7 @@
+{
+  "name": "kestra-plugin-amis-apps",
+  "private": true,
+  "scripts": {
+    "ci:local": "python3 scripts/local-ci.py"
+  }
+}
