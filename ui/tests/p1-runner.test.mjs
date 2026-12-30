@@ -1,9 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {resolve} from 'node:path';
+import {resolve, dirname} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {checkedOptions, composeConfiguration} from '../../scripts/run-p1-production.mjs';
-const directory = resolve('../.work/p1-unit-owned');
-const valid = {schemaVersion: 1, startIsolatedStack: true, directory, jar: resolve('../build/libs/candidate.jar'), jarSha256: 'a'.repeat(64), port: 18671};
+// Anchor to this file's location so the test does not depend on the caller's
+// working directory (running from the repo root previously resolved paths
+// one level too high).
+const here = dirname(fileURLToPath(import.meta.url));
+const directory = resolve(here, '../../.work/p1-unit-owned');
+const valid = {schemaVersion: 1, startIsolatedStack: true, directory, jar: resolve(here, '../../build/libs/candidate.jar'), jarSha256: 'a'.repeat(64), port: 18671};
 test('P1 production runner requires explicit exclusive Docker allocation', () => {
   assert.equal(checkedOptions(valid), valid);
   for (const change of [{startIsolatedStack: false}, {startIsolatedStack: undefined}, {directory: '/tmp/not-owned'}, {port: 80}, {jarSha256: 'tag'}]) assert.throws(() => checkedOptions({...valid, ...change}));
